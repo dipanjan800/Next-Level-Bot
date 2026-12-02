@@ -1,0 +1,48 @@
+[project]
+name = "next-level-bot"
+version = "0.1.0"
+description = "Safety-first algorithmic trading bot and dashboard for Delta Exchange India."
+requires-python = ">=3.11"
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.8.0",
+    "mypy>=1.13.0",
+    "pytest>=8.0.0",
+    "pre-commit>=4.0.0",
+    "detect-secrets>=1.5.0",
+    "pyyaml>=6.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["backend*", "worker*", "shared*", "scripts*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RET", "ARG"]
+ignore = []
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unused_configs = true
+disallow_any_generics = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+warn_return_any = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "unit: offline unit tests with mocked external I/O",
+    "integration: tests targeting Delta India demo/testnet only",
+]
