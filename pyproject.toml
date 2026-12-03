@@ -5,6 +5,7 @@ description = "Safety-first algorithmic trading bot and dashboard for Delta Exch
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.10",
+    "pyyaml>=6.0.0",
 ]
 
 [project.optional-dependencies]
@@ -14,7 +15,7 @@ dev = [
     "pytest>=8.0.0",
     "pre-commit>=4.0.0",
     "detect-secrets>=1.5.0",
-    "pyyaml>=6.0.0",
+    "types-PyYAML>=6.0.0",
 ]
 
 [tool.setuptools.packages.find]

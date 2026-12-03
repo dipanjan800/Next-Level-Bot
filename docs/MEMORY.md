@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 1 — Contracts
-- Active Task: Pending Task 1.4 (strategy YAML)
-- Last Completed Task: Task 1.3 (parity: 29 schema cases + 34 reason codes, 120 tests)
-- Last Updated (UTC): 2026-12-03T06:02Z
+- Current Phase: Phase 1 — COMPLETE
+- Active Task: Pending Phase 2, Task 2.1 (DB migrations)
+- Last Completed Task: Task 1.4 (StrategyConfig model + loader + hard-cap enforcement)
+- Last Updated (UTC): 2026-12-03T07:49Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-03 — Task 1.4 Strategy Configs, Hard Caps & Safe Loader (1.4a + 1.4b)
+- Decision: Task 1.4b: frozen `StrategyConfig` Pydantic model with nested sub-configs; hard caps enforced via `Field(le=...)` bound to `shared/constants/risk_limits.py`; safe YAML loader (`yaml.safe_load` + mode regex + mapping check + mode-match check); 15 unit tests covering loaders, hard caps, invariants, immutability, and file-not-found. Phase 1 complete with 135 tests total (`49` Python + `86` TypeScript).
+- Why: Keep strategy thresholds cleanly separated in versioned YAML while guaranteeing immutable hard safety caps fail closed at load time.
+- Alternatives rejected: Mutable config objects or post-load ad-hoc validation helpers.
+- Files affected: `shared/constants/risk_limits.py`, `config/strategy_{scalping,intraday,swing}.yaml`, `config/README.md`, `shared/schemas/{strategy_config.py,config_loader.py,__init__.py,README.md,tests/test_strategy_config.py}`, `pyproject.toml`, `.pre-commit-config.yaml`
+- config_version before/after: N/A -> `"v1"` (scalping, intraday, swing)
+
 ### 2026-12-03 — Task 1.3 Parity Harness & Zod Mirrors (1.3a + 1.3b)
 - Decision: Task 1.3b: parity harness with committed fixture (`29` schema cases + `34` reason codes + `1` unknown negative). `--check` flag prevents drift (`verify.sh` + CI). Reason code parity from Task 1.1 deferred check now complete.
 - Why: Guarantee identical JSON validation behavior across Python Pydantic v2 and TypeScript Zod v3 without coupling Vitest to a Python runtime.
@@ -78,7 +85,7 @@
 - (none yet)
 
 ## 6. Next Step
-- Task 1.4 — 3 strategy YAML configs. Wait for `'go'`.
+- Phase 2 Task 2.1 — DB migrations (12 tables from ARCHITECTURE Section 4). Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

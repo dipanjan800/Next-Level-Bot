@@ -1,0 +1,39 @@
+config_version: "v1"
+mode: swing
+timeframe: "1h"
+cycle_seconds: 600
+
+# Advisory — LLM budget
+advisory:
+  llm_budget_seconds: 500
+  llm_calls_per_day_max: 20
+
+# Gate — pre-trade determinism check
+gate:
+  adx_min: 20
+  atr_ratio_min: 0.8
+  bb_width_min: 0.005
+  choppiness_max: 60
+  rvol_min: 1.0
+
+# Regime — market state classifier with hysteresis
+regime:
+  adx_trend_entry: 25
+  adx_trend_exit: 20
+  ema_period: 200
+  ema_slope_threshold: 0.005
+
+# Risk — position sizing (bounded by hard caps in shared/constants/risk_limits.py)
+risk:
+  atr_sl_multiplier: 2.0
+  atr_tp_multiplier: 4.0
+  kelly_fraction: 0.5
+  leverage_max: 5
+  risk_per_trade_pct: 0.015
+
+# Structure — pyvsmc sweep+OB confluence
+structure:
+  confluence_min_score: 0.6
+  ob_lookback: 5
+  sweep_lookback: 30
+  zone_mode: body
