@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 0 — COMPLETE
-- Active Task: Pending Phase 1, Task 1.1
-- Last Completed Task: Task 0.3
-- Last Updated (UTC): 2026-12-02T13:47Z
+- Current Phase: Phase 1 — Contracts
+- Active Task: Pending Task 1.3 (TS Zod mirror + parity test)
+- Last Completed Task: Task 1.2 (7 Pydantic schemas: gate, regime, structure, position, advisory, halt, strategy_signal)
+- Last Updated (UTC): 2026-12-03T04:05Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,20 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-03 — Task 1.2 Pydantic v2 Schema Contracts (1.2a + 1.2b)
+- Decision: Task 1.2: 7 Pydantic v2 schemas (gate, regime, structure, position, advisory, halt, strategy_signal) with `Decimal` money fields, UTC-only datetime (`UtcDatetime` in `aliases.py`), strict `extra="forbid"` + `validate_assignment=True`, validators for pass/block, `NONE` reason, `VETO` `risk_note`, halt state machine invariants (incl. `RECOVERING` still blocks), and `LONG`/`SHORT` `SL`/`entry`/`TP` geometry. 28 schema unit tests + 6 constant tests = 34 unit tests. `pydantic` 2.14.4 installed in `.venv` + pre-commit `mirrors-mypy` hook. `StrategySignal` is the strategy contract for Phase 6.
+- Why: Lock down typed, fail-closed contracts across worker, backend, and frontend boundaries before DB or engine implementation.
+- Alternatives rejected: Float money fields, naive datetimes, or stdlib-colliding `types.py` filename.
+- Files affected: `shared/schemas/{__init__.py,aliases.py,gate.py,regime.py,structure.py,position.py,advisory.py,halt.py,strategy_signal.py,README.md,tests/test_market_snapshots.py,tests/test_runtime_state.py}`, `pyproject.toml`, `.pre-commit-config.yaml`
+- config_version before/after: N/A (YAMLs deferred to Task 1.4)
+
+### 2026-12-03 — Task 1.1 Canonical Reason Codes & Categories
+- Decision: Task 1.1: 34 reason codes + 13 categories (incl. `RECONCILIATION` for `POSITION_MISMATCH`) in Python `StrEnum` + TS mirror; pytest paths extended to `shared/` and `scripts/` (plus `explicit_package_bases`/`namespace_packages` for `mypy --strict`); 6 unit tests passing.
+- Why: Centralize canonical `UPPER_SNAKE_CASE` codes in `/shared/constants` per `RULES.md` Section 2 while satisfying `ruff` UP042 (`StrEnum`) and PEP 420 `mypy --strict`.
+- Alternatives rejected: Inline string literals, `(str, Enum)` triggering `UP042`, or extra `__init__.py` outside the 5 approved Task 1.1 files.
+- Files affected: `shared/constants/{__init__.py,reason_codes.py,reason_codes.ts,README.md,tests/test_reason_codes.py}`, `pyproject.toml`, `scripts/verify.sh`, `.github/workflows/ci.yml`
+- config_version before/after: N/A (YAMLs deferred to Task 1.4)
+
 ### 2026-12-02 — Phase 0 Complete (Task 0.3 & Git Init)
 - Decision: Phase 0 complete: git initialized, pre-commit hooks verified (`detect-secrets` Passed), CI workflow ready, `README.md` documents all 7 docs.
 - Why: Lock in repository governance, secret hygiene, and verification gates before writing any Phase 1 code.
@@ -57,7 +71,7 @@
 - (none yet)
 
 ## 6. Next Step
-- Task 1.1 — `shared/constants`: 34 reason codes as Python Enum + TS const. Wait for `'go'`.
+- Task 1.3 — TS Zod mirror of these 7 schemas + parity test. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

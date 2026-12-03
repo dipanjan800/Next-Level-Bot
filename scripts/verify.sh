@@ -4,19 +4,28 @@ set -euo pipefail
 ruff check .
 ruff format --check .
 
-# TODO: remove empty-dir guard once Phase 1 Python files exist
-if python -c "import pathlib, sys; sys.exit(0 if any(p for d in ('backend', 'worker', 'shared', 'scripts') for p in pathlib.Path(d).rglob('*.py')) else 1)"; then
-  mypy --strict backend worker shared scripts
+# TODO: simplify to `mypy --strict backend worker shared scripts` once all 4 dirs have .py files
+MYPY_DIRS=$(python -c "import pathlib; print(' '.join(d for d in ('backend', 'worker', 'shared', 'scripts') if any(pathlib.Path(d).rglob('*.py'))))")
+if [ -n "$MYPY_DIRS" ]; then
+  mypy --strict $MYPY_DIRS
 else
-  echo "No Python source files yet; skipping mypy until Phase 1."
+  echo "No Python source files yet; skipping mypy."
 fi
 
 set +e
-pytest backend worker
+pytest
 PYTEST_EXIT=$?
 set -e
 if [ "$PYTEST_EXIT" -ne 0 ] && [ "$PYTEST_EXIT" -ne 5 ]; then
   exit "$PYTEST_EXIT"
+fi
+
+if [ -f "shared/schemas/package.json" ]; then
+  if command -v cmd.exe >/dev/null 2>&1; then
+    cmd.exe //c "npm --prefix shared/schemas run check"
+  else
+    npm --prefix shared/schemas run check
+  fi
 fi
 
 echo "Verification passed (pytest exit: $PYTEST_EXIT)."

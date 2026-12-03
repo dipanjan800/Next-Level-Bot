@@ -10,6 +10,9 @@ repos:
     hooks:
       - id: mypy
         args: [--strict]
+        additional_dependencies:
+          - pydantic>=2.10
+          - pytest>=8.0.0
   - repo: https://github.com/Yelp/detect-secrets
     rev: v1.5.0
     hooks:

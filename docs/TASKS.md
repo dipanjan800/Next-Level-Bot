@@ -83,6 +83,9 @@ Implement ONE task at a time per `docs/RULES.md` Section 7; update `docs/MEMORY.
 ### Task 6.2 — Multi-Timeframe Conflict Resolver (`Est: 0.5d | Risk: LOW | Deps: 6.1 | Codes: MTF_CONFLICT_CANCELLED`)
 - **Goal & Files:** Enforce `1h` precedence over `5m` entries (`worker/strategy/mtf_resolver.py`, `tests/worker/test_mtf_resolver.py`).
 - **Acceptance:** (1) Compares `1h` regime against `5m` signal direction; (2) Disagreement cancels entry (`MTF_CONFLICT_CANCELLED`); (3) Aligned/conflicting tests pass.
+### Task 6.3 — Strategy Interface (ABC + Registry) (`Est: 0.5d | Risk: MEDIUM | Deps: 1.2, 6.1 | Codes: STRUCTURE_NO_CONFLUENCE, ADVISORY_NO_TRADE`)
+- **Goal & Files:** Define abstract `Strategy(ABC)` (`mode()`, `evaluate()`, `config_schema()`) and `@register`/`STRATEGY_REGISTRY` (`worker/strategy/base.py`, `worker/strategy/registry.py`, `worker/strategy/__init__.py`, `worker/strategy/tests/test_base_contract.py`).
+- **Acceptance:** (1) Missing any abstract method raises `TypeError`; (2) Registry maps all registered strategies by mode; (3) Pure-function test mocks broker/DB/Redis and asserts zero calls.
 
 ## Phase 7 — Structure Layer (2d)
 ### Task 7.1 — `pyvsmc` Sweep & Unmitigated OB Detection (`Est: 1d | Risk: LOW | Deps: 6.2 | Codes: STRUCTURE_NO_CONFLUENCE`)
@@ -246,3 +249,6 @@ Implement ONE task at a time per `docs/RULES.md` Section 7; update `docs/MEMORY.
 - Any **HIGH**-risk task (`worker/risk/`, `worker/execution/`, `system_state`, or live switch) requires explicit `"go"` from the user before coding (`RULES.md` Section 7).
 - `docs/MEMORY.md` must be updated after every task.
 - If a task reveals a gap in `PRD.md` or `ARCHITECTURE.md`, **STOP** and flag it—do not improvise.
+
+## Future Strategies
+New strategies plug in via `worker/strategy/base.py` + registry. Adding a strategy = new subclass + `@register` + new `config/strategy_{mode}.yaml` + `MEMORY.md` ADR + backtest + 4-week dry-run. No changes to gate, risk, or execution.

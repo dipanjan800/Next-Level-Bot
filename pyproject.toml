@@ -3,6 +3,9 @@ name = "next-level-bot"
 version = "0.1.0"
 description = "Safety-first algorithmic trading bot and dashboard for Delta Exchange India."
 requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.10",
+]
 
 [project.optional-dependencies]
 dev = [
@@ -33,6 +36,8 @@ indent-style = "space"
 [tool.mypy]
 python_version = "3.11"
 strict = true
+explicit_package_bases = true
+namespace_packages = true
 warn_unused_configs = true
 disallow_any_generics = true
 disallow_untyped_defs = true
@@ -40,7 +45,7 @@ no_implicit_optional = true
 warn_return_any = true
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["backend", "worker", "shared", "tests"]
 addopts = "-q --strict-markers"
 markers = [
     "unit: offline unit tests with mocked external I/O",
