@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 1 — Contracts
-- Active Task: Pending Task 1.3 (TS Zod mirror + parity test)
-- Last Completed Task: Task 1.2 (7 Pydantic schemas: gate, regime, structure, position, advisory, halt, strategy_signal)
-- Last Updated (UTC): 2026-12-03T04:05Z
+- Active Task: Pending Task 1.4 (strategy YAML)
+- Last Completed Task: Task 1.3 (parity: 29 schema cases + 34 reason codes, 120 tests)
+- Last Updated (UTC): 2026-12-03T06:02Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-03 — Task 1.3 Parity Harness & Zod Mirrors (1.3a + 1.3b)
+- Decision: Task 1.3b: parity harness with committed fixture (`29` schema cases + `34` reason codes + `1` unknown negative). `--check` flag prevents drift (`verify.sh` + CI). Reason code parity from Task 1.1 deferred check now complete.
+- Why: Guarantee identical JSON validation behavior across Python Pydantic v2 and TypeScript Zod v3 without coupling Vitest to a Python runtime.
+- Alternatives rejected: Subprocess Python calls from Vitest or `git diff --exit-code` blocking pre-commit local verification.
+- Files affected: `scripts/gen_parity_fixtures.py`, `shared/schemas/tests-ts/fixtures/parity.json`, `shared/schemas/tests-ts/parity.test.ts`, `scripts/verify.sh`, `.github/workflows/ci.yml` (plus 1.3a TS/Zod files)
+- config_version before/after: N/A (YAMLs deferred to Task 1.4)
+
 ### 2026-12-03 — Task 1.2 Pydantic v2 Schema Contracts (1.2a + 1.2b)
 - Decision: Task 1.2: 7 Pydantic v2 schemas (gate, regime, structure, position, advisory, halt, strategy_signal) with `Decimal` money fields, UTC-only datetime (`UtcDatetime` in `aliases.py`), strict `extra="forbid"` + `validate_assignment=True`, validators for pass/block, `NONE` reason, `VETO` `risk_note`, halt state machine invariants (incl. `RECOVERING` still blocks), and `LONG`/`SHORT` `SL`/`entry`/`TP` geometry. 28 schema unit tests + 6 constant tests = 34 unit tests. `pydantic` 2.14.4 installed in `.venv` + pre-commit `mirrors-mypy` hook. `StrategySignal` is the strategy contract for Phase 6.
 - Why: Lock down typed, fail-closed contracts across worker, backend, and frontend boundaries before DB or engine implementation.
@@ -71,7 +78,7 @@
 - (none yet)
 
 ## 6. Next Step
-- Task 1.3 — TS Zod mirror of these 7 schemas + parity test. Wait for `'go'`.
+- Task 1.4 — 3 strategy YAML configs. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

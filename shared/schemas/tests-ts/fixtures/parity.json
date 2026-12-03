@@ -1,0 +1,666 @@
+{
+  "reason_code_cases": [
+    {
+      "code": "MISSING_ENV",
+      "id": "reason_valid_missing_env",
+      "valid": true
+    },
+    {
+      "code": "CONFIG_VERSION_MISMATCH",
+      "id": "reason_valid_config_version_mismatch",
+      "valid": true
+    },
+    {
+      "code": "PAXG_DISABLED_AT_STARTUP",
+      "id": "reason_valid_paxg_disabled_at_startup",
+      "valid": true
+    },
+    {
+      "code": "TRADING_HALTED",
+      "id": "reason_valid_trading_halted",
+      "valid": true
+    },
+    {
+      "code": "KILL_API_ERRORS",
+      "id": "reason_valid_kill_api_errors",
+      "valid": true
+    },
+    {
+      "code": "KILL_WS_DISCONNECT",
+      "id": "reason_valid_kill_ws_disconnect",
+      "valid": true
+    },
+    {
+      "code": "KILL_LLM_TIMEOUT",
+      "id": "reason_valid_kill_llm_timeout",
+      "valid": true
+    },
+    {
+      "code": "REDIS_UNAVAILABLE",
+      "id": "reason_valid_redis_unavailable",
+      "valid": true
+    },
+    {
+      "code": "POSITION_MISMATCH",
+      "id": "reason_valid_position_mismatch",
+      "valid": true
+    },
+    {
+      "code": "MANUAL_HALT",
+      "id": "reason_valid_manual_halt",
+      "valid": true
+    },
+    {
+      "code": "DRAWDOWN_LIMIT_15PCT",
+      "id": "reason_valid_drawdown_limit_15pct",
+      "valid": true
+    },
+    {
+      "code": "DAILY_LOSS_2PCT",
+      "id": "reason_valid_daily_loss_2pct",
+      "valid": true
+    },
+    {
+      "code": "WEEKLY_LOSS_5PCT",
+      "id": "reason_valid_weekly_loss_5pct",
+      "valid": true
+    },
+    {
+      "code": "RISK_LIMIT_EXCEEDED",
+      "id": "reason_valid_risk_limit_exceeded",
+      "valid": true
+    },
+    {
+      "code": "LIQUIDATION_PROXIMITY_WARN",
+      "id": "reason_valid_liquidation_proximity_warn",
+      "valid": true
+    },
+    {
+      "code": "WS_BACKFILL_COMPLETED",
+      "id": "reason_valid_ws_backfill_completed",
+      "valid": true
+    },
+    {
+      "code": "DATA_GAP_DETECTED",
+      "id": "reason_valid_data_gap_detected",
+      "valid": true
+    },
+    {
+      "code": "DATA_STALE",
+      "id": "reason_valid_data_stale",
+      "valid": true
+    },
+    {
+      "code": "DATA_MALFORMED",
+      "id": "reason_valid_data_malformed",
+      "valid": true
+    },
+    {
+      "code": "MACRO_BLACKOUT",
+      "id": "reason_valid_macro_blackout",
+      "valid": true
+    },
+    {
+      "code": "GATE_BLOCKED",
+      "id": "reason_valid_gate_blocked",
+      "valid": true
+    },
+    {
+      "code": "REGIME_NO_TRADE",
+      "id": "reason_valid_regime_no_trade",
+      "valid": true
+    },
+    {
+      "code": "MTF_CONFLICT_CANCELLED",
+      "id": "reason_valid_mtf_conflict_cancelled",
+      "valid": true
+    },
+    {
+      "code": "STRUCTURE_NO_CONFLUENCE",
+      "id": "reason_valid_structure_no_confluence",
+      "valid": true
+    },
+    {
+      "code": "MODE_CONFLICT_BLOCKED",
+      "id": "reason_valid_mode_conflict_blocked",
+      "valid": true
+    },
+    {
+      "code": "LOT_TOO_LARGE",
+      "id": "reason_valid_lot_too_large",
+      "valid": true
+    },
+    {
+      "code": "FUNDING_TP_ADJUSTED",
+      "id": "reason_valid_funding_tp_adjusted",
+      "valid": true
+    },
+    {
+      "code": "FUNDING_COST_REJECTED",
+      "id": "reason_valid_funding_cost_rejected",
+      "valid": true
+    },
+    {
+      "code": "CORRELATION_CAP_EXCEEDED",
+      "id": "reason_valid_correlation_cap_exceeded",
+      "valid": true
+    },
+    {
+      "code": "LLM_QUOTA_EXCEEDED",
+      "id": "reason_valid_llm_quota_exceeded",
+      "valid": true
+    },
+    {
+      "code": "LLM_CYCLE_OVERRUN",
+      "id": "reason_valid_llm_cycle_overrun",
+      "valid": true
+    },
+    {
+      "code": "LLM_UNAVAILABLE",
+      "id": "reason_valid_llm_unavailable",
+      "valid": true
+    },
+    {
+      "code": "ADVISORY_NO_TRADE",
+      "id": "reason_valid_advisory_no_trade",
+      "valid": true
+    },
+    {
+      "code": "BRACKET_ORDER_FAILED",
+      "id": "reason_valid_bracket_order_failed",
+      "valid": true
+    },
+    {
+      "code": "UNKNOWN_CODE",
+      "id": "reason_invalid_unknown_code",
+      "valid": false
+    }
+  ],
+  "schema_cases": [
+    {
+      "id": "gate_valid_pass",
+      "payload": {
+        "adx": 28.5,
+        "atr": 42.1,
+        "bb_width": 0.032,
+        "choppiness": 38.2,
+        "config_version": "v1",
+        "mode": "intraday",
+        "passed": true,
+        "reason_code": null,
+        "rvol": 1.45,
+        "symbol": "ETHUSD",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "GateSnapshot",
+      "valid": true
+    },
+    {
+      "id": "gate_valid_blocked",
+      "payload": {
+        "adx": 14.0,
+        "atr": 18.0,
+        "bb_width": 0.011,
+        "choppiness": 64.0,
+        "config_version": "v1",
+        "mode": "scalping",
+        "passed": false,
+        "reason_code": "GATE_BLOCKED",
+        "rvol": 0.6,
+        "symbol": "ETHUSD",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "GateSnapshot",
+      "valid": true
+    },
+    {
+      "id": "gate_invalid_fail_missing_reason",
+      "payload": {
+        "adx": 15.0,
+        "atr": 20.0,
+        "bb_width": 0.02,
+        "choppiness": 60.0,
+        "config_version": "v1",
+        "mode": "intraday",
+        "passed": false,
+        "reason_code": null,
+        "rvol": 0.8,
+        "symbol": "ETHUSD",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "GateSnapshot",
+      "valid": false
+    },
+    {
+      "id": "gate_invalid_config_version",
+      "payload": {
+        "adx": 28.5,
+        "atr": 42.1,
+        "bb_width": 0.032,
+        "choppiness": 38.2,
+        "config_version": "abc",
+        "mode": "intraday",
+        "passed": true,
+        "reason_code": null,
+        "rvol": 1.45,
+        "symbol": "ETHUSD",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "GateSnapshot",
+      "valid": false
+    },
+    {
+      "id": "gate_invalid_non_utc_offset",
+      "payload": {
+        "adx": 28.5,
+        "atr": 42.1,
+        "bb_width": 0.032,
+        "choppiness": 38.2,
+        "config_version": "v1",
+        "mode": "intraday",
+        "passed": true,
+        "reason_code": null,
+        "rvol": 1.45,
+        "symbol": "ETHUSD",
+        "ts_utc": "2026-12-03T04:00:00+05:00"
+      },
+      "schema": "GateSnapshot",
+      "valid": false
+    },
+    {
+      "id": "gate_invalid_naive_datetime",
+      "payload": {
+        "adx": 28.5,
+        "atr": 42.1,
+        "bb_width": 0.032,
+        "choppiness": 38.2,
+        "config_version": "v1",
+        "mode": "intraday",
+        "passed": true,
+        "reason_code": null,
+        "rvol": 1.45,
+        "symbol": "ETHUSD",
+        "ts_utc": "2026-12-03T04:00:00"
+      },
+      "schema": "GateSnapshot",
+      "valid": false
+    },
+    {
+      "id": "regime_valid_trending",
+      "payload": {
+        "adx_value": 29.4,
+        "hysteresis_state": "TREND_ACTIVE",
+        "mode": "intraday",
+        "mtf_aligned": true,
+        "regime": "TRENDING",
+        "symbol": "ETHUSD",
+        "ts_utc": "2026-12-03T04:00:00Z",
+        "upper_tf_regime": "TRENDING"
+      },
+      "schema": "Regime",
+      "valid": true
+    },
+    {
+      "id": "regime_invalid_enum",
+      "payload": {
+        "adx_value": 29.4,
+        "hysteresis_state": "TREND_ACTIVE",
+        "mode": "intraday",
+        "mtf_aligned": false,
+        "regime": "WRONG",
+        "symbol": "ETHUSD",
+        "ts_utc": "2026-12-03T04:00:00Z",
+        "upper_tf_regime": null
+      },
+      "schema": "Regime",
+      "valid": false
+    },
+    {
+      "id": "structure_valid_long",
+      "payload": {
+        "confluence_score": 0.85,
+        "mode": "intraday",
+        "ob_zone_high": 2480.0,
+        "ob_zone_low": 2460.0,
+        "reason_code": null,
+        "signal": "LONG",
+        "sweep_level": 2450.5,
+        "sweep_type": "bullish",
+        "symbol": "ETHUSD",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "StructureState",
+      "valid": true
+    },
+    {
+      "id": "structure_invalid_none_missing_reason",
+      "payload": {
+        "confluence_score": 0.2,
+        "mode": "swing",
+        "ob_zone_high": null,
+        "ob_zone_low": null,
+        "reason_code": null,
+        "signal": "NONE",
+        "sweep_level": null,
+        "sweep_type": null,
+        "symbol": "PAXGUSD",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "StructureState",
+      "valid": false
+    },
+    {
+      "id": "structure_invalid_ob_low_ge_high",
+      "payload": {
+        "confluence_score": 0.8,
+        "mode": "intraday",
+        "ob_zone_high": 2460.0,
+        "ob_zone_low": 2460.0,
+        "reason_code": null,
+        "signal": "LONG",
+        "sweep_level": 2450.5,
+        "sweep_type": "bullish",
+        "symbol": "ETHUSD",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "StructureState",
+      "valid": false
+    },
+    {
+      "id": "position_valid_long",
+      "payload": {
+        "config_version": "v1",
+        "entry_price": "2500.000000",
+        "liquidation_dist_pct": 18.5,
+        "mode": "intraday",
+        "qty": "0.02000000",
+        "side": "LONG",
+        "sl_price": "2450.000000",
+        "symbol": "ETHUSD",
+        "tp_price": "2600.000000",
+        "ts_utc": "2026-12-03T04:00:00Z",
+        "unrealized_pnl_inr": "125.50"
+      },
+      "schema": "Position",
+      "valid": true
+    },
+    {
+      "id": "position_valid_short",
+      "payload": {
+        "config_version": "v1",
+        "entry_price": "2650.000000",
+        "liquidation_dist_pct": 22.0,
+        "mode": "swing",
+        "qty": "0.01000000",
+        "side": "SHORT",
+        "sl_price": "2700.000000",
+        "symbol": "PAXGUSD",
+        "tp_price": "2550.000000",
+        "ts_utc": "2026-12-03T04:00:00Z",
+        "unrealized_pnl_inr": "0.00"
+      },
+      "schema": "Position",
+      "valid": true
+    },
+    {
+      "id": "position_valid_negative_pnl",
+      "payload": {
+        "config_version": "v1",
+        "entry_price": "2500.000000",
+        "liquidation_dist_pct": 12.0,
+        "mode": "intraday",
+        "qty": "0.01000000",
+        "side": "LONG",
+        "sl_price": "2450.000000",
+        "symbol": "ETHUSD",
+        "tp_price": "2600.000000",
+        "ts_utc": "2026-12-03T04:00:00Z",
+        "unrealized_pnl_inr": "-180.75"
+      },
+      "schema": "Position",
+      "valid": true
+    },
+    {
+      "id": "position_invalid_side_none",
+      "payload": {
+        "config_version": "v1",
+        "entry_price": "2500.00",
+        "liquidation_dist_pct": 12.0,
+        "mode": "intraday",
+        "qty": "0.01",
+        "side": "NONE",
+        "sl_price": "2450.00",
+        "symbol": "ETHUSD",
+        "tp_price": "2600.00",
+        "ts_utc": "2026-12-03T04:00:00Z",
+        "unrealized_pnl_inr": "0.00"
+      },
+      "schema": "Position",
+      "valid": false
+    },
+    {
+      "id": "position_invalid_long_sl_ge_entry",
+      "payload": {
+        "config_version": "v1",
+        "entry_price": "2500.00",
+        "liquidation_dist_pct": 12.0,
+        "mode": "intraday",
+        "qty": "0.01",
+        "side": "LONG",
+        "sl_price": "2500.00",
+        "symbol": "ETHUSD",
+        "tp_price": "2600.00",
+        "ts_utc": "2026-12-03T04:00:00Z",
+        "unrealized_pnl_inr": "0.00"
+      },
+      "schema": "Position",
+      "valid": false
+    },
+    {
+      "id": "position_invalid_zero_entry_price",
+      "payload": {
+        "config_version": "v1",
+        "entry_price": "0",
+        "liquidation_dist_pct": 12.0,
+        "mode": "intraday",
+        "qty": "0.01",
+        "side": "LONG",
+        "sl_price": "2450.00",
+        "symbol": "ETHUSD",
+        "tp_price": "2600.00",
+        "ts_utc": "2026-12-03T04:00:00Z",
+        "unrealized_pnl_inr": "0.00"
+      },
+      "schema": "Position",
+      "valid": false
+    },
+    {
+      "id": "position_invalid_qty_9_decimals",
+      "payload": {
+        "config_version": "v1",
+        "entry_price": "2500.00",
+        "liquidation_dist_pct": 12.0,
+        "mode": "intraday",
+        "qty": "0.000000001",
+        "side": "LONG",
+        "sl_price": "2450.00",
+        "symbol": "ETHUSD",
+        "tp_price": "2600.00",
+        "ts_utc": "2026-12-03T04:00:00Z",
+        "unrealized_pnl_inr": "0.00"
+      },
+      "schema": "Position",
+      "valid": false
+    },
+    {
+      "id": "position_invalid_pnl_3_decimals",
+      "payload": {
+        "config_version": "v1",
+        "entry_price": "2500.00",
+        "liquidation_dist_pct": 12.0,
+        "mode": "intraday",
+        "qty": "0.01",
+        "side": "LONG",
+        "sl_price": "2450.00",
+        "symbol": "ETHUSD",
+        "tp_price": "2600.00",
+        "ts_utc": "2026-12-03T04:00:00Z",
+        "unrealized_pnl_inr": "-180.755"
+      },
+      "schema": "Position",
+      "valid": false
+    },
+    {
+      "id": "advisory_valid_trade",
+      "payload": {
+        "bear_view": "Overhead supply near 2620.",
+        "bull_view": "Sweep reclaimed with volume.",
+        "config_version": "v1",
+        "decision": "TRADE",
+        "fallback_used": false,
+        "mode": "intraday",
+        "prompt_version": "p1",
+        "provider": "openrouter",
+        "risk_note": "SL anchored below sweep wick.",
+        "summary": "Long setup aligned with 1h trend.",
+        "symbol": "ETHUSD",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "Advisory",
+      "valid": true
+    },
+    {
+      "id": "advisory_valid_veto",
+      "payload": {
+        "bear_view": "Spread widening ahead of macro print.",
+        "bull_view": null,
+        "config_version": "v1",
+        "decision": "VETO",
+        "fallback_used": false,
+        "mode": "swing",
+        "prompt_version": "p2",
+        "provider": "ollama",
+        "risk_note": "Vetoed due to adverse risk-to-reward.",
+        "summary": "Setup vetoed by risk review node.",
+        "symbol": "PAXGUSD",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "Advisory",
+      "valid": true
+    },
+    {
+      "id": "advisory_invalid_fallback_provider",
+      "payload": {
+        "bear_view": null,
+        "bull_view": null,
+        "config_version": "v1",
+        "decision": "NO_TRADE",
+        "fallback_used": true,
+        "mode": "intraday",
+        "prompt_version": "p1",
+        "provider": "openrouter",
+        "risk_note": null,
+        "summary": "Advisory unavailable -- using deterministic fallback.",
+        "symbol": "ETHUSD",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "Advisory",
+      "valid": false
+    },
+    {
+      "id": "halt_valid_normal",
+      "payload": {
+        "halt_cleared_at": "2026-12-03T04:00:00Z",
+        "halt_cleared_by": "operator",
+        "halt_reason": null,
+        "halt_triggered_at": null,
+        "state": "NORMAL",
+        "trading_halted": false,
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "HaltState",
+      "valid": true
+    },
+    {
+      "id": "halt_valid_auto",
+      "payload": {
+        "halt_cleared_at": null,
+        "halt_cleared_by": null,
+        "halt_reason": "KILL_API_ERRORS",
+        "halt_triggered_at": "2026-12-03T04:00:00Z",
+        "state": "HALTED_AUTO",
+        "trading_halted": true,
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "HaltState",
+      "valid": true
+    },
+    {
+      "id": "halt_valid_recovering",
+      "payload": {
+        "halt_cleared_at": null,
+        "halt_cleared_by": null,
+        "halt_reason": "KILL_WS_DISCONNECT",
+        "halt_triggered_at": "2026-12-03T04:00:00Z",
+        "state": "RECOVERING",
+        "trading_halted": true,
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "HaltState",
+      "valid": true
+    },
+    {
+      "id": "halt_invalid_normal_with_reason",
+      "payload": {
+        "halt_cleared_at": null,
+        "halt_cleared_by": null,
+        "halt_reason": "MANUAL_HALT",
+        "halt_triggered_at": null,
+        "state": "NORMAL",
+        "trading_halted": false,
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "HaltState",
+      "valid": false
+    },
+    {
+      "id": "strategy_signal_valid_long",
+      "payload": {
+        "confidence": 0.82,
+        "config_version": "v1",
+        "reason_code": null,
+        "signal": "LONG",
+        "strategy_mode": "breakout_v2",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "StrategySignal",
+      "valid": true
+    },
+    {
+      "id": "strategy_signal_valid_none",
+      "payload": {
+        "confidence": 0.0,
+        "config_version": "v1",
+        "reason_code": "ADVISORY_NO_TRADE",
+        "signal": "NONE",
+        "strategy_mode": "swing",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "StrategySignal",
+      "valid": true
+    },
+    {
+      "id": "strategy_signal_invalid_none_missing_reason",
+      "payload": {
+        "confidence": 0.0,
+        "config_version": "v1",
+        "reason_code": null,
+        "signal": "NONE",
+        "strategy_mode": "breakout_v2",
+        "ts_utc": "2026-12-03T04:00:00Z"
+      },
+      "schema": "StrategySignal",
+      "valid": false
+    }
+  ]
+}

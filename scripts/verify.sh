@@ -28,4 +28,10 @@ if [ -f "shared/schemas/package.json" ]; then
   fi
 fi
 
+PYTHON_BIN=".venv/Scripts/python"
+if [ ! -f "$PYTHON_BIN" ] && [ -f ".venv/bin/python" ]; then
+  PYTHON_BIN=".venv/bin/python"
+fi
+"$PYTHON_BIN" scripts/gen_parity_fixtures.py --check
+
 echo "Verification passed (pytest exit: $PYTEST_EXIT)."
