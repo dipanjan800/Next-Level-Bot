@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 1 — COMPLETE
-- Active Task: Pending Phase 2, Task 2.1 (DB migrations)
-- Last Completed Task: Task 1.4 (StrategyConfig model + loader + hard-cap enforcement)
-- Last Updated (UTC): 2026-12-03T07:49Z
+- Current Phase: Phase 2 — COMPLETE
+- Active Task: Phase 3 Task 3.1 (worker skeleton)
+- Last Completed Task: Task 2.2 (RLS policies written, Supabase migrations + policies applied, 3-role RLS verified)
+- Last Updated (UTC): 2026-12-04T06:51Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-04 — Task 2.2 RLS Policies, Supabase Apply & 3-Role Verification (Phase 2 Complete)
+- Decision: Task 2.2: 12 tables + RLS applied to Supabase (Mumbai region). 3-role test verified (`service_role` full, `authenticated` SELECT-only, `anon` blocked). `memory_events` INFO filtered. Phase 2 complete.
+- Why: Enforce least-privilege default-deny DB access so frontend JWT reads via RLS while worker/FastAPI mutate via `service_role`, keeping `memory_events` INFO noise out of direct client reads.
+- Alternatives rejected: Putting helper functions inside `0001_rls_core_trading.sql`, adding redundant explicit `DENY` policies, or granting frontend direct table writes.
+- Files affected: `db/policies/{0000_helpers.sql,0001_rls_core_trading.sql,0002_rls_support.sql,README.md}`, `docs/MEMORY.md` (applied with `db/migrations/{0001_core_trading_tables.sql,0002_support_tables.sql}`)
+- config_version before/after: `"v1"` (unchanged)
+
 ### 2026-12-03 — Task 1.4 Strategy Configs, Hard Caps & Safe Loader (1.4a + 1.4b)
 - Decision: Task 1.4b: frozen `StrategyConfig` Pydantic model with nested sub-configs; hard caps enforced via `Field(le=...)` bound to `shared/constants/risk_limits.py`; safe YAML loader (`yaml.safe_load` + mode regex + mapping check + mode-match check); 15 unit tests covering loaders, hard caps, invariants, immutability, and file-not-found. Phase 1 complete with 135 tests total (`49` Python + `86` TypeScript).
 - Why: Keep strategy thresholds cleanly separated in versioned YAML while guaranteeing immutable hard safety caps fail closed at load time.
@@ -80,12 +87,13 @@
 - LLM: OpenRouter primary + Ollama fallback, 20–30 calls/day cap
 - Dry-run: 4 weeks minimum with all 6 promotion criteria
 - Frontend lint/format (`eslint`, `prettier`) and pre-commit JS hooks are deferred to Phase 12 until `frontend/package.json` exists.
+- Supabase project: Mumbai region, free tier.
 
 ## 5. Open Questions / Blockers
 - (none yet)
 
 ## 6. Next Step
-- Phase 2 Task 2.1 — DB migrations (12 tables from ARCHITECTURE Section 4). Wait for `'go'`.
+- Phase 3 Task 3.1 — APScheduler + cycle loop scaffold. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
