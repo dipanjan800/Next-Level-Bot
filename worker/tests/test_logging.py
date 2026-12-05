@@ -1,0 +1,91 @@
+"""Unit tests for shared.logging_config and per-cycle trace_id logging."""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+
+import pytest
+import structlog
+
+from shared.logging_config import LOG_FORMAT_ENV_VAR, REDACTED_VALUE, configure_logging, get_logger
+from worker.main import make_cycle_fn
+
+
+def test_configure_logging_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    """configure_logging uses JSONRenderer by default and ConsoleRenderer for LOG_FORMAT=console."""
+    buf = io.StringIO()
+    monkeypatch.delenv(LOG_FORMAT_ENV_VAR, raising=False)
+    configure_logging(stream=buf)
+
+    root_handlers = logging.getLogger().handlers
+    assert len(root_handlers) == 1
+    formatter = root_handlers[0].formatter
+    assert isinstance(formatter, structlog.stdlib.ProcessorFormatter)
+    assert isinstance(formatter.processors[-1], structlog.processors.JSONRenderer)
+
+    monkeypatch.setenv(LOG_FORMAT_ENV_VAR, "console")
+    configure_logging(stream=buf)
+    formatter_console = logging.getLogger().handlers[0].formatter
+    assert isinstance(formatter_console, structlog.stdlib.ProcessorFormatter)
+    assert isinstance(formatter_console.processors[-1], structlog.dev.ConsoleRenderer)
+
+
+def test_logger_binds_trace_id() -> None:
+    """Bound trace_id and routed stdlib logger fields serialize into JSON output."""
+    buf = io.StringIO()
+    configure_logging(json_format=True, stream=buf)
+
+    log = get_logger("worker.test").bind(trace_id="abc123def456")
+    log.info("heartbeat_ok", symbol="ETHUSD")
+
+    payload = json.loads(buf.getvalue().strip())
+    assert payload["event"] == "heartbeat_ok"
+    assert payload["trace_id"] == "abc123def456"
+    assert payload["symbol"] == "ETHUSD"
+    assert payload["level"] == "info"
+    assert "timestamp" in payload
+
+
+async def test_cycle_generates_trace_id() -> None:
+    """Each cycle invocation generates a unique 32-char trace_id and clears contextvars."""
+    buf = io.StringIO()
+    configure_logging(json_format=True, stream=buf)
+
+    cycle_fn = make_cycle_fn("intraday")
+    await cycle_fn()
+    await cycle_fn()
+
+    lines = [json.loads(line) for line in buf.getvalue().strip().splitlines()]
+    assert len(lines) == 2
+    assert lines[0]["event"] == "cycle_start"
+    assert lines[0]["mode"] == "intraday"
+    assert len(lines[0]["trace_id"]) == 32
+    assert len(lines[1]["trace_id"]) == 32
+    assert lines[0]["trace_id"] != lines[1]["trace_id"]
+    assert structlog.contextvars.get_contextvars() == {}
+
+
+def test_sensitive_data_not_logged() -> None:
+    """Sensitive keys and inline postgresql:// / sb_secret_ strings are redacted."""
+    buf = io.StringIO()
+    configure_logging(json_format=True, stream=buf)
+
+    log = get_logger("worker.security")
+    log.info(
+        "config_loaded",
+        api_key="12345",  # pragma: allowlist secret
+        dsn="postgresql://u:dummy_pw@localhost/db",  # pragma: allowlist secret
+        detail="connected via postgresql://u:dummy_pw@localhost/db",  # pragma: allowlist secret
+        raw_sb="sb_secret_dummy_value_999",  # pragma: allowlist secret
+        safe_field="ETHUSD",
+    )
+
+    raw_output = buf.getvalue().strip()
+    payload = json.loads(raw_output)
+    assert payload["api_key"] == REDACTED_VALUE
+    assert payload["dsn"] == REDACTED_VALUE
+    assert "dummy_pw" not in raw_output
+    assert "sb_secret_dummy_value_999" not in raw_output
+    assert payload["safe_field"] == "ETHUSD"

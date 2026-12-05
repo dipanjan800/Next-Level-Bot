@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import inspect
-import logging
+import io
+import json
 
-import pytest
-
+from shared.logging_config import configure_logging
 from shared.schemas.aliases import Mode
 from shared.schemas.config_loader import load_strategy_config
 from worker.main import MODES, make_cycle_fn
@@ -86,13 +86,18 @@ async def test_replace_existing() -> None:
         scheduler.shutdown(wait=False)
 
 
-async def test_make_cycle_fn_logs_and_returns_none(caplog: pytest.LogCaptureFixture) -> None:
-    """make_cycle_fn returns an awaitable that logs cycle_start and completes cleanly."""
-    caplog.set_level(logging.INFO, logger="worker.main")
+async def test_make_cycle_fn_logs_and_returns_none() -> None:
+    """make_cycle_fn returns an awaitable that logs structured cycle_start JSON."""
+    buf = io.StringIO()
+    configure_logging(json_format=True, stream=buf)
     cycle_fn = make_cycle_fn("scalping")
 
     awaitable = cycle_fn()
     assert inspect.isawaitable(awaitable)
     await awaitable
 
-    assert any("cycle_start mode=scalping ts=" in record.message for record in caplog.records)
+    record = json.loads(buf.getvalue().strip())
+    assert record["event"] == "cycle_start"
+    assert record["mode"] == "scalping"
+    assert len(record["trace_id"]) == 32
+    assert "ts_utc" in record

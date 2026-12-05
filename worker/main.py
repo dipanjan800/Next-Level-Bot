@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import signal
+import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from types import FrameType
 
+import structlog
 from dotenv import load_dotenv
 
+from shared.logging_config import configure_logging, get_logger
 from shared.schemas.aliases import Mode
 from shared.schemas.config_loader import load_strategy_config
 from worker.db import close_pool
@@ -22,15 +24,20 @@ __all__ = ["MODES", "main", "make_cycle_fn"]
 MODES: tuple[Mode, ...] = ("scalping", "intraday", "swing")
 _SHUTDOWN_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGINT, signal.SIGTERM)
 
-logger = logging.getLogger(__name__)
-
 
 def make_cycle_fn(mode: Mode) -> Callable[[], Awaitable[None]]:
-    """Build the async cycle heartbeat coroutine for a trading mode."""
+    """Build the async cycle heartbeat coroutine binding a per-cycle trace_id."""
 
     async def _cycle() -> None:
-        ts_utc = datetime.now(UTC).isoformat()
-        logger.info("cycle_start mode=%s ts=%s", mode, ts_utc)
+        trace_id = uuid.uuid4().hex
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(trace_id=trace_id, mode=mode)
+        try:
+            ts_utc = datetime.now(UTC).isoformat()
+            logger = get_logger(__name__)
+            logger.info("cycle_start", ts_utc=ts_utc)
+        finally:
+            structlog.contextvars.clear_contextvars()
 
     return _cycle
 
@@ -52,8 +59,10 @@ def _install_signal_handlers(
 
 
 async def main(stop_event: asyncio.Event | None = None) -> None:
-    """Load environment, run fail-closed startup checks, and run the scheduler."""
+    """Load environment, configure logging, run startup checks, and run the scheduler."""
     load_dotenv()
+    configure_logging()
+    logger = get_logger(__name__)
     event = stop_event if stop_event is not None else asyncio.Event()
 
     try:
@@ -66,7 +75,7 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
 
         scheduler.start()
         _install_signal_handlers(asyncio.get_running_loop(), event)
-        logger.info("worker_started modes=%s", len(MODES))
+        logger.info("worker_started", modes=len(MODES))
 
         await event.wait()
         logger.info("worker_shutdown_requested")
@@ -77,8 +86,4 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
     asyncio.run(main())

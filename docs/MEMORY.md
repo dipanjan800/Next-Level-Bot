@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 3 — IN PROGRESS
-- Active Task: Pending Task 3.3 (structlog)
-- Last Completed Task: Task 3.2 (Startup sequence + Seeder)
-- Last Updated (UTC): 2026-12-05T10:12Z
+- Active Task: Pending Task 3.4 (Cycle scaffold)
+- Last Completed Task: Task 3.3 (structlog + contextvars trace_id)
+- Last Updated (UTC): 2026-12-05T10:42Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-05 — Task 3.3 Structured Logging (structlog) & Contextvars Trace ID
+- Decision: Task 3.3: structlog with ProcessorFormatter for stdlib bridging, LOG_FORMAT env var (json/console), redact_sensitive_fields processor, contextvars-based trace_id per cycle. 4 unit tests.
+- Why: Correlate worker cycle logs end-to-end across downstream async calls and third-party libraries while guaranteeing API keys, TOTP, JWTs, and DB DSNs are redacted before output.
+- Alternatives rejected: Passing bound loggers manually into every function signature or leaving unredacted standard logging formatters.
+- Files affected: `pyproject.toml`, `.pre-commit-config.yaml`, `shared/logging_config.py`, `worker/main.py`, `worker/tests/test_scheduler.py`, `worker/tests/test_logging.py`, `docs/MEMORY.md`
+- config_version before/after: `"v1"` (unchanged)
+
 ### 2026-12-05 — Task 3.2 Fail-Closed Startup Checks & Config Version Seeder
 - Decision: Task 3.2: Fail-closed startup checks (env validation, init_pool, system_state halt warning, config_version match). Added scripts/seed_config_versions.py to populate DB on first run.
 - Why: Guarantee worker never schedules trading cycles with missing credentials, unseeded state, or stale/mismatched strategy YAML versions, while ensuring DB pool cleanup on any startup error.
@@ -114,7 +121,7 @@
 - (none yet)
 
 ## 6. Next Step
-- Task 3.3 — structlog + trace_id. Wait for `'go'`.
+- Task 3.4 — Cycle scaffold. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
