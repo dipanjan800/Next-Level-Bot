@@ -16,6 +16,7 @@ import httpx
 from shared.logging_config import get_logger
 from shared.redis_client import DeltaRateLimiter
 from shared.schemas.candle import Candle
+from shared.utils import timeframe_to_seconds
 
 __all__ = [
     "DELTA_ENV_VAR",
@@ -43,11 +44,6 @@ RETRY_BACKOFF_MULTIPLIER = 2.0
 HTTP_TOO_MANY_REQUESTS = 429
 
 _CANDLES_PATH = "/v2/history/candles"
-_TIMEFRAME_UNIT_SECONDS: dict[str, int] = {
-    "m": 60,
-    "h": 3600,
-    "d": 86400,
-}
 
 logger = get_logger(__name__)
 
@@ -60,20 +56,6 @@ def resolve_rest_url(delta_env: str | None = None) -> str:
     if env_value.lower() == "live":
         return DELTA_REST_LIVE_URL
     return DELTA_REST_DEMO_URL
-
-
-def timeframe_to_seconds(timeframe: str) -> int:
-    """Convert a candlestick timeframe string (e.g., 1m, 15m, 1h) to seconds."""
-    if len(timeframe) < 2:
-        raise ValueError(f"invalid timeframe: {timeframe!r}")
-    unit = timeframe[-1]
-    multiplier = _TIMEFRAME_UNIT_SECONDS.get(unit)
-    if multiplier is None:
-        raise ValueError(f"unsupported timeframe unit: {timeframe!r}")
-    count = int(timeframe[:-1])
-    if count <= 0:
-        raise ValueError(f"timeframe multiplier must be positive: {timeframe!r}")
-    return count * multiplier
 
 
 def _compute_retry_delay(response: httpx.Response, attempt: int) -> float:

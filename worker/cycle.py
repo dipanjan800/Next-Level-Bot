@@ -13,19 +13,56 @@ from datetime import UTC, datetime
 from shared.constants.reason_codes import ReasonCode
 from shared.logging_config import get_logger
 from shared.schemas.aliases import Mode
+from shared.schemas.candle import Candle
+from shared.schemas.config_loader import load_strategy_config
 from worker.db import fetch_one
+from worker.gates.data_quality import DataQualityError, check_data_quality
 
 __all__ = ["SYSTEM_STATE_SINGLETON_ID", "run_cycle"]
 
 SYSTEM_STATE_SINGLETON_ID = 1
 _SQL_HALT_CHECK = "SELECT trading_halted, halt_reason FROM system_state WHERE id = $1"
 
+_PLACEHOLDER_SYMBOL = "ETHUSD"
+_PLACEHOLDER_OPEN = 3000.0
+_PLACEHOLDER_HIGH = 3010.0
+_PLACEHOLDER_LOW = 2990.0
+_PLACEHOLDER_CLOSE = 3005.0
+_PLACEHOLDER_VOLUME = 100.0
+
 logger = get_logger(__name__)
 
 
+def _get_stage_candles(_mode: Mode, timeframe: str) -> list[Candle]:
+    """Return a temporary fresh synthetic candle until Task 5.3 wires live buffers."""
+    return [
+        Candle(
+            symbol=_PLACEHOLDER_SYMBOL,
+            timeframe=timeframe,
+            ts_utc=datetime.now(UTC),
+            open=_PLACEHOLDER_OPEN,
+            high=_PLACEHOLDER_HIGH,
+            low=_PLACEHOLDER_LOW,
+            close=_PLACEHOLDER_CLOSE,
+            volume=_PLACEHOLDER_VOLUME,
+        )
+    ]
+
+
 async def _stage_data(mode: Mode) -> None:
-    """Placeholder for Phase 4 Delta candle ingestion and quality checks."""
-    logger.info("cycle_stage", stage="data", mode=mode)
+    """Validate latest candle freshness and OHLCV integrity before indicator stages."""
+    cfg = load_strategy_config(mode)
+    candles = _get_stage_candles(mode, cfg.timeframe)
+    reason = check_data_quality(candles, cfg.timeframe)
+    if reason is not None:
+        logger.warning(
+            "data_quality_failed",
+            mode=mode,
+            timeframe=cfg.timeframe,
+            reason_code=reason,
+        )
+        raise DataQualityError(reason)
+    logger.info("cycle_stage", stage="data", mode=mode, status="validated")
 
 
 async def _stage_gate(mode: Mode) -> None:
@@ -95,6 +132,14 @@ async def run_cycle(mode: Mode) -> None:
         await _stage_execution(mode)
 
         logger.info("cycle_complete", mode=mode, outcome="COMPLETE")
+    except DataQualityError as exc:
+        logger.warning(
+            "cycle_aborted",
+            mode=mode,
+            outcome="ABORT",
+            reason_code=exc.reason_code,
+        )
+        return
     except Exception as exc:
         logger.error(
             "cycle_error",

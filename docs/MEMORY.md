@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 4 — COMPLETE
-- Active Task: Pending Phase 5 Task 5.1 (Data Quality & Pre-Trade Gate)
-- Last Completed Task: Task 4.4 (Redis Fail-Closed + HALTED_AUTO)
-- Last Updated (UTC): 2026-12-05T15:28Z
+- Current Phase: Phase 5 — IN PROGRESS
+- Active Task: Pending Task 5.2 (Macro Blackout)
+- Last Completed Task: Task 5.1 (Data Quality Gate)
+- Last Updated (UTC): 2026-12-05T15:34Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-05 — Task 5.1 Pre-Indicator Data Quality Gate
+- Decision: Task 5.1: Data Quality Gate (DATA_STALE, DATA_MALFORMED). Moved timeframe_to_seconds to shared/utils.py. Synthetic candles used temporarily until real data wiring in Task 5.3.
+- Why: Reject stale (>2x timeframe), empty, zero-volume, non-finite, or inconsistent OHLC bars before running any indicator math while keeping cycle scaffold tests green until live candle buffering lands.
+- Alternatives rejected: Duplicating `timeframe_to_seconds` in `worker/gates/` or failing existing cycle tests against an unpopulated buffer.
+- Files affected: `shared/utils.py`, `worker/data/rest_client.py`, `worker/gates/{__init__.py,data_quality.py}`, `worker/cycle.py`, `worker/tests/test_data_quality.py`, `docs/MEMORY.md`
+- config_version before/after: `"v1"` (unchanged)
+
 ### 2026-12-05 — Task 4.4 Redis Health Monitor & Auto-Halt (Phase 4 Complete)
 - Decision: Task 4.4: RedisHealthMonitor with 10s block and 60s HALTED_AUTO (DB update with trading_halted=false guard). Phase 4 complete (Data Ingestion).
 - Why: Guarantee Redis outages >10s block outbound entries immediately and prolonged >60s outages persist HALTED_AUTO to PostgreSQL without overwriting manual halts or crashing on DB errors.
@@ -156,7 +163,7 @@
 - (none yet)
 
 ## 6. Next Step
-- Phase 5 Task 5.1 — Data quality gate (`DATA_STALE`, `DATA_MALFORMED`, `MACRO_BLACKOUT`). Wait for `'go'`.
+- Task 5.2 — Macro Blackout. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
