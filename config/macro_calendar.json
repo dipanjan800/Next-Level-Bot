@@ -1,0 +1,20 @@
+{
+  "_comment": "Static US macro calendar (manually updated monthly with upcoming high-impact CPI, FOMC, and NFP UTC timestamps).",
+  "events": [
+    {
+      "name": "US CPI",
+      "date_utc": "2026-12-15T13:30:00Z",
+      "impact": "high"
+    },
+    {
+      "name": "FOMC Rate Decision",
+      "date_utc": "2026-12-16T19:00:00Z",
+      "impact": "high"
+    },
+    {
+      "name": "US NFP Payrolls",
+      "date_utc": "2027-01-08T13:30:00Z",
+      "impact": "high"
+    }
+  ]
+}

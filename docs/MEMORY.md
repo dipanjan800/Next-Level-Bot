@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 5 — IN PROGRESS
-- Active Task: Pending Task 5.2 (Macro Blackout)
-- Last Completed Task: Task 5.1 (Data Quality Gate)
-- Last Updated (UTC): 2026-12-05T15:34Z
+- Active Task: Pending Task 5.3 (Pre-Trade Gate)
+- Last Completed Task: Task 5.2 (Macro Blackout)
+- Last Updated (UTC): 2026-12-05T15:43Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-05 — Task 5.2 Macro-Event Blackout Gate
+- Decision: Task 5.2: Static JSON macro calendar (config/macro_calendar.json) manually updated monthly. Regex keyword matching for CPI/FOMC/NFP. mtime_ns cache. Fails closed on missing/invalid config. Blackout window +/- 30 min.
+- Why: Keep macro event protection deterministic and immune to third-party web scraper / anti-bot failures while preserving clean mtime-based monthly hot reloads and fail-closed startup/cycle guarantees.
+- Alternatives rejected: Live web scraping via `forexfactory` package or unauthenticated calendar APIs in v1.
+- Files affected: `config/macro_calendar.json`, `worker/gates/macro_blackout.py`, `worker/cycle.py`, `worker/tests/test_macro_blackout.py`, `docs/MEMORY.md`
+- config_version before/after: `"v1"` (unchanged)
+
 ### 2026-12-05 — Task 5.1 Pre-Indicator Data Quality Gate
 - Decision: Task 5.1: Data Quality Gate (DATA_STALE, DATA_MALFORMED). Moved timeframe_to_seconds to shared/utils.py. Synthetic candles used temporarily until real data wiring in Task 5.3.
 - Why: Reject stale (>2x timeframe), empty, zero-volume, non-finite, or inconsistent OHLC bars before running any indicator math while keeping cycle scaffold tests green until live candle buffering lands.
@@ -158,12 +165,13 @@
 - Dry-run: 4 weeks minimum with all 6 promotion criteria
 - Frontend lint/format (`eslint`, `prettier`) and pre-commit JS hooks are deferred to Phase 12 until `frontend/package.json` exists.
 - Supabase project: Mumbai region, free tier.
+- `config/macro_calendar.json` must be updated monthly (manual operational cadence TBD).
 
 ## 5. Open Questions / Blockers
-- (none yet)
+- Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
 
 ## 6. Next Step
-- Task 5.2 — Macro Blackout. Wait for `'go'`.
+- Task 5.3 — Pre-Trade Gate (ADX, ATR, Choppiness, RVOL, BB Width). Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

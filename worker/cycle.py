@@ -17,6 +17,7 @@ from shared.schemas.candle import Candle
 from shared.schemas.config_loader import load_strategy_config
 from worker.db import fetch_one
 from worker.gates.data_quality import DataQualityError, check_data_quality
+from worker.gates.macro_blackout import MacroBlackoutError, find_active_blackout_event
 
 __all__ = ["SYSTEM_STATE_SINGLETON_ID", "run_cycle"]
 
@@ -50,7 +51,17 @@ def _get_stage_candles(_mode: Mode, timeframe: str) -> list[Candle]:
 
 
 async def _stage_data(mode: Mode) -> None:
-    """Validate latest candle freshness and OHLCV integrity before indicator stages."""
+    """Check macro blackout window and candle data quality before indicator stages."""
+    event = find_active_blackout_event()
+    if event is not None:
+        logger.warning(
+            "macro_blackout_active",
+            mode=mode,
+            event_name=event.name,
+            reason_code=ReasonCode.MACRO_BLACKOUT.value,
+        )
+        raise MacroBlackoutError(event.name)
+
     cfg = load_strategy_config(mode)
     candles = _get_stage_candles(mode, cfg.timeframe)
     reason = check_data_quality(candles, cfg.timeframe)
@@ -132,6 +143,15 @@ async def run_cycle(mode: Mode) -> None:
         await _stage_execution(mode)
 
         logger.info("cycle_complete", mode=mode, outcome="COMPLETE")
+    except MacroBlackoutError as exc:
+        logger.warning(
+            "cycle_aborted",
+            mode=mode,
+            outcome="ABORT",
+            reason_code=ReasonCode.MACRO_BLACKOUT.value,
+            event_name=exc.event_name,
+        )
+        return
     except DataQualityError as exc:
         logger.warning(
             "cycle_aborted",
