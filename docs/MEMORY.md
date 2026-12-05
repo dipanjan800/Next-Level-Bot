@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 3 — COMPLETE
-- Active Task: Pending Phase 4 Task 4.1 (Delta WebSocket)
-- Last Completed Task: Task 3.4 (Cycle scaffold)
-- Last Updated (UTC): 2026-12-05T10:49Z
+- Current Phase: Phase 4 — IN PROGRESS
+- Active Task: Pending Task 4.2 (REST Backfill)
+- Last Completed Task: Task 4.1 (Delta WebSocket client)
+- Last Updated (UTC): 2026-12-05T11:11Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-05 — Task 4.1 Delta WebSocket Client & Candle Contract
+- Decision: Task 4.1: DeltaWebSocketClient with websockets>=12.0, supports compact/verbose keys + microseconds, background task in main.py, reconnect with 1-60s backoff, KILL_WS_DISCONNECT log after 30s. 6 unit tests.
+- Why: Stream real-time 1m/15m/1h BTCUSD/ETHUSD/PAXGUSD candlesticks over Delta India WebSocket with deterministic backoff and 30s disconnect visibility without blocking APScheduler startup or shutdown.
+- Alternatives rejected: HTTP polling for live candles or `supabase-py` / sync `websocket-client` inside the async worker loop.
+- Files affected: `pyproject.toml`, `.pre-commit-config.yaml`, `shared/schemas/candle.py`, `worker/data/{__init__.py,delta_ws.py}`, `worker/main.py`, `worker/tests/test_delta_ws.py`, `docs/MEMORY.md`
+- config_version before/after: `"v1"` (unchanged)
+
 ### 2026-12-05 — Task 3.4 Deterministic Cycle Scaffold & Live Halt Check (Phase 3 Complete)
 - Decision: Task 3.4: run_cycle scaffold with live DB halt check (fail-closed), 7 placeholder stages (data, gate, regime, structure, risk, advisory, execution), top-level exception handling to protect scheduler. Phase 3 complete.
 - Why: Ensure every scheduled cycle queries live DB kill-switch state before downstream stages, fails closed on missing state or errors, and isolates exceptions from crashing APScheduler.
@@ -128,7 +135,7 @@
 - (none yet)
 
 ## 6. Next Step
-- Phase 4 Task 4.1 — Delta WebSocket client. Wait for `'go'`.
+- Task 4.2 — REST backfill. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

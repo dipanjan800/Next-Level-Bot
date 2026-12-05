@@ -15,6 +15,7 @@ from shared.logging_config import configure_logging, get_logger
 from shared.schemas.aliases import Mode
 from shared.schemas.config_loader import load_strategy_config
 from worker.cycle import run_cycle
+from worker.data.delta_ws import DeltaWebSocketClient
 from worker.db import close_pool
 from worker.scheduler import create_scheduler, register_mode_job
 from worker.startup import perform_startup_checks
@@ -62,6 +63,8 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
     configure_logging()
     logger = get_logger(__name__)
     event = stop_event if stop_event is not None else asyncio.Event()
+    ws_client: DeltaWebSocketClient | None = None
+    ws_task: asyncio.Task[None] | None = None
 
     try:
         await perform_startup_checks()
@@ -72,6 +75,8 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
             register_mode_job(scheduler, mode, cfg.cycle_seconds, make_cycle_fn(mode))
 
         scheduler.start()
+        ws_client = DeltaWebSocketClient()
+        ws_task = asyncio.create_task(ws_client.run(), name="delta_ws")
         _install_signal_handlers(asyncio.get_running_loop(), event)
         logger.info("worker_started", modes=len(MODES))
 
@@ -80,6 +85,12 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
         scheduler.shutdown(wait=True)
         logger.info("worker_shutdown_complete")
     finally:
+        if ws_client is not None:
+            await ws_client.stop()
+        if ws_task is not None:
+            ws_task.cancel()
+            await asyncio.gather(ws_task, return_exceptions=True)
+            logger.info("ws_client_stopped")
         await close_pool()
 
 
