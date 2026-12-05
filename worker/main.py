@@ -12,10 +12,12 @@ import structlog
 from dotenv import load_dotenv
 
 from shared.logging_config import configure_logging, get_logger
+from shared.redis_client import DeltaRateLimiter, close_redis, get_redis, init_redis
 from shared.schemas.aliases import Mode
 from shared.schemas.config_loader import load_strategy_config
 from worker.cycle import run_cycle
 from worker.data.delta_ws import DeltaWebSocketClient
+from worker.data.rest_client import DeltaRestClient
 from worker.db import close_pool
 from worker.scheduler import create_scheduler, register_mode_job
 from worker.startup import perform_startup_checks
@@ -68,6 +70,7 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
 
     try:
         await perform_startup_checks()
+        await init_redis()
         scheduler = create_scheduler()
 
         for mode in MODES:
@@ -75,7 +78,8 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
             register_mode_job(scheduler, mode, cfg.cycle_seconds, make_cycle_fn(mode))
 
         scheduler.start()
-        ws_client = DeltaWebSocketClient()
+        rate_limiter = DeltaRateLimiter(get_redis())
+        ws_client = DeltaWebSocketClient(rest_client=DeltaRestClient(rate_limiter=rate_limiter))
         ws_task = asyncio.create_task(ws_client.run(), name="delta_ws")
         _install_signal_handlers(asyncio.get_running_loop(), event)
         logger.info("worker_started", modes=len(MODES))
@@ -91,6 +95,7 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
             ws_task.cancel()
             await asyncio.gather(ws_task, return_exceptions=True)
             logger.info("ws_client_stopped")
+        await close_redis()
         await close_pool()
 
 

@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 4 — IN PROGRESS
-- Active Task: Pending Task 4.3 (Redis Rate Limits)
-- Last Completed Task: Task 4.2 (REST Backfill)
-- Last Updated (UTC): 2026-12-05T11:24Z
+- Active Task: Pending Task 4.4 (Redis Fail-Closed + HALTED_AUTO)
+- Last Completed Task: Task 4.3 (Redis Rate Limiter)
+- Last Updated (UTC): 2026-12-05T12:00Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-05 — Task 4.3 Redis Sliding-Window Rate Limiter
+- Decision: Task 4.3: redis.asyncio with Lua script for weighted sliding window (500/1s and 20k/5m). Fail-closed on Redis errors. RateLimitExceeded raised in REST client, caught in WS backfill.
+- Why: Enforce Delta API rate limits atomically across concurrent async tasks with 5s Redis timeouts and fail-closed REDIS_UNAVAILABLE protection without risking partial window consumption or IP bans.
+- Alternatives rejected: Non-atomic Python ZCARD+ZADD pipelines, summing ZSET timestamps instead of weight suffixes, or returning empty lists silently on rate-limit blocks.
+- Files affected: `.env.example`, `pyproject.toml`, `.pre-commit-config.yaml`, `shared/redis_client.py`, `worker/data/{rest_client.py,delta_ws.py}`, `worker/main.py`, `worker/tests/test_redis_client.py`, `docs/MEMORY.md`
+- config_version before/after: `"v1"` (unchanged)
+
 ### 2026-12-05 — Task 4.2 Delta REST Candle Backfill & Gap Guard
 - Decision: Task 4.2: DeltaRestClient with httpx (30s timeout, 429 retry). WebSocket backfill keyed by (symbol, timeframe), sorted ascending, gap > 2x timeframe blocked with DATA_GAP_DETECTED. 6 unit tests.
 - Why: Recover short WebSocket disconnect gaps cleanly in chronological order without false triggers at initial startup or unsafe automatic trading after large data outages.
@@ -142,7 +149,7 @@
 - (none yet)
 
 ## 6. Next Step
-- Task 4.3 — Redis Rate Limiter. Wait for `'go'`.
+- Task 4.4 — Redis fail-closed behavior and `HALTED_AUTO`. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

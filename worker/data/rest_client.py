@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 import httpx
 
 from shared.logging_config import get_logger
+from shared.redis_client import DeltaRateLimiter
 from shared.schemas.candle import Candle
 
 __all__ = [
@@ -26,6 +27,7 @@ __all__ = [
     "RETRY_BACKOFF_MULTIPLIER",
     "RETRY_BASE_DELAY_SEC",
     "DeltaRestClient",
+    "RateLimitExceeded",
     "resolve_rest_url",
     "timeframe_to_seconds",
 ]
@@ -87,6 +89,10 @@ def _compute_retry_delay(response: httpx.Response, attempt: int) -> float:
     return RETRY_BASE_DELAY_SEC * (RETRY_BACKOFF_MULTIPLIER**attempt)
 
 
+class RateLimitExceeded(RuntimeError):
+    """Raised fail-closed when Redis rate limits block an outbound Delta REST call."""
+
+
 class DeltaRestClient:
     """Async HTTP client fetching historical OHLCV candles from Delta India."""
 
@@ -94,14 +100,16 @@ class DeltaRestClient:
         self,
         base_url: str | None = None,
         client: httpx.AsyncClient | None = None,
+        rate_limiter: DeltaRateLimiter | None = None,
     ) -> None:
-        """Initialize base URL and httpx.AsyncClient with 30s timeout."""
+        """Initialize base URL, httpx.AsyncClient (30s timeout), and optional limiter."""
         resolved = base_url if base_url is not None else resolve_rest_url()
         self.base_url = resolved.rstrip("/")
         self._owns_client = client is None
         self._client = (
             client if client is not None else httpx.AsyncClient(timeout=DELTA_REST_TIMEOUT_SEC)
         )
+        self.rate_limiter = rate_limiter
 
     async def close(self) -> None:
         """Close the underlying httpx.AsyncClient if owned by this instance."""
@@ -127,6 +135,16 @@ class DeltaRestClient:
 
         response: httpx.Response | None = None
         for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
+            if self.rate_limiter is not None and not await self.rate_limiter.acquire(
+                weight=1,
+                scope=symbol,
+            ):
+                logger.warning(
+                    "rest_rate_limit_exceeded",
+                    symbol=symbol,
+                    timeframe=timeframe,
+                )
+                raise RateLimitExceeded("Delta rate limit exceeded")
             response = await self._client.get(url, params=params, headers=headers)
             if response.status_code == HTTP_TOO_MANY_REQUESTS:
                 if attempt >= MAX_RATE_LIMIT_RETRIES:

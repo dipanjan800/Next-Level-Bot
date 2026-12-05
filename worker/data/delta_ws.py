@@ -23,7 +23,7 @@ from websockets.exceptions import ConnectionClosed
 from shared.constants.reason_codes import ReasonCode
 from shared.logging_config import get_logger
 from shared.schemas.candle import Candle
-from worker.data.rest_client import DeltaRestClient, timeframe_to_seconds
+from worker.data.rest_client import DeltaRestClient, RateLimitExceeded, timeframe_to_seconds
 
 __all__ = [
     "BACKOFF_MULTIPLIER",
@@ -200,6 +200,14 @@ class DeltaWebSocketClient:
                 start_ts=last_known_ts,
                 end_ts=now_ts,
             )
+        except RateLimitExceeded:
+            logger.warning(
+                "ws_backfill_failed",
+                symbol=symbol,
+                timeframe=timeframe,
+                reason="RATE_LIMITED",
+            )
+            return
         except (
             httpx.TimeoutException,
             httpx.HTTPStatusError,
