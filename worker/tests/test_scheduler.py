@@ -1,0 +1,98 @@
+"""Unit tests for worker.scheduler and worker.main heartbeat setup."""
+
+from __future__ import annotations
+
+import inspect
+import logging
+
+import pytest
+
+from shared.schemas.aliases import Mode
+from shared.schemas.config_loader import load_strategy_config
+from worker.main import MODES, make_cycle_fn
+from worker.scheduler import (
+    DEFAULT_COALESCE,
+    DEFAULT_MAX_INSTANCES,
+    DEFAULT_MISFIRE_GRACE_TIME_SEC,
+    SCHEDULER_TIMEZONE,
+    create_scheduler,
+    register_mode_job,
+)
+
+
+async def _noop_cycle() -> None:
+    """Minimal async callback used when testing scheduler job registration."""
+    return
+
+
+def test_create_scheduler_timezone() -> None:
+    """Scheduler is pinned to Asia/Kolkata timezone."""
+    scheduler = create_scheduler()
+    assert str(scheduler.timezone) == SCHEDULER_TIMEZONE
+
+
+def test_scheduler_job_defaults() -> None:
+    """Scheduler enforces coalesce=True, max_instances=1, misfire_grace_time=30."""
+    scheduler = create_scheduler()
+    defaults = scheduler._job_defaults
+    assert defaults["coalesce"] is DEFAULT_COALESCE
+    assert defaults["max_instances"] == DEFAULT_MAX_INSTANCES
+    assert defaults["misfire_grace_time"] == DEFAULT_MISFIRE_GRACE_TIME_SEC
+
+
+def test_register_mode_job_adds_job() -> None:
+    """register_mode_job creates a cycle_{mode} interval job with exact seconds."""
+    scheduler = create_scheduler()
+    register_mode_job(scheduler, "scalping", 60, _noop_cycle)
+
+    job = scheduler.get_job("cycle_scalping")
+    assert job is not None
+    assert int(job.trigger.interval.total_seconds()) == 60
+
+
+def test_register_three_modes() -> None:
+    """Registering all three modes schedules 60s, 180s, and 600s jobs from YAML."""
+    scheduler = create_scheduler()
+    expected_seconds: dict[Mode, int] = {"scalping": 60, "intraday": 180, "swing": 600}
+
+    for mode in MODES:
+        cfg = load_strategy_config(mode)
+        register_mode_job(scheduler, mode, cfg.cycle_seconds, _noop_cycle)
+
+    jobs = scheduler.get_jobs()
+    assert len(jobs) == 3
+    for mode, seconds in expected_seconds.items():
+        job = scheduler.get_job(f"cycle_{mode}")
+        assert job is not None
+        assert int(job.trigger.interval.total_seconds()) == seconds
+
+
+async def test_replace_existing() -> None:
+    """Re-registering an existing mode replaces the job without duplication."""
+    scheduler = create_scheduler()
+    for mode in MODES:
+        cfg = load_strategy_config(mode)
+        register_mode_job(scheduler, mode, cfg.cycle_seconds, _noop_cycle)
+
+    scheduler.start()
+    try:
+        register_mode_job(scheduler, "scalping", 120, _noop_cycle)
+        jobs = scheduler.get_jobs()
+        assert len(jobs) == 3
+        scalping_job = scheduler.get_job("cycle_scalping")
+        assert scalping_job is not None
+        assert int(scalping_job.trigger.interval.total_seconds()) == 120
+    finally:
+        scheduler.shutdown(wait=False)
+
+
+async def test_make_cycle_fn_logs_and_returns_none(caplog: pytest.LogCaptureFixture) -> None:
+    """make_cycle_fn returns an awaitable that logs cycle_start and completes cleanly."""
+    caplog.set_level(logging.INFO, logger="worker.main")
+    cycle_fn = make_cycle_fn("scalping")
+
+    awaitable = cycle_fn()
+    assert inspect.isawaitable(awaitable)
+    await awaitable
+
+    assert any("cycle_start mode=scalping ts=" in record.message for record in caplog.records)

@@ -1,0 +1,77 @@
+"""Worker entrypoint running scheduled scalping, intraday, and swing heartbeats."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import signal
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from types import FrameType
+
+from dotenv import load_dotenv
+
+from shared.schemas.aliases import Mode
+from shared.schemas.config_loader import load_strategy_config
+from worker.scheduler import create_scheduler, register_mode_job
+
+__all__ = ["MODES", "main", "make_cycle_fn"]
+
+MODES: tuple[Mode, ...] = ("scalping", "intraday", "swing")
+_SHUTDOWN_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGINT, signal.SIGTERM)
+
+logger = logging.getLogger(__name__)
+
+
+def make_cycle_fn(mode: Mode) -> Callable[[], Awaitable[None]]:
+    """Build the async cycle heartbeat coroutine for a trading mode."""
+
+    async def _cycle() -> None:
+        ts_utc = datetime.now(UTC).isoformat()
+        logger.info("cycle_start mode=%s ts=%s", mode, ts_utc)
+
+    return _cycle
+
+
+def _install_signal_handlers(
+    loop: asyncio.AbstractEventLoop,
+    stop_event: asyncio.Event,
+) -> None:
+    """Register SIGINT/SIGTERM handlers with a Windows-safe signal fallback."""
+
+    def _on_signal(_signum: int, _frame: FrameType | None) -> None:
+        loop.call_soon_threadsafe(stop_event.set)
+
+    for sig in _SHUTDOWN_SIGNALS:
+        try:
+            loop.add_signal_handler(sig, stop_event.set)
+        except NotImplementedError:
+            signal.signal(sig, _on_signal)
+
+
+async def main(stop_event: asyncio.Event | None = None) -> None:
+    """Load environment and configs, run the scheduler, and wait for shutdown."""
+    load_dotenv()
+    event = stop_event if stop_event is not None else asyncio.Event()
+    scheduler = create_scheduler()
+
+    for mode in MODES:
+        cfg = load_strategy_config(mode)
+        register_mode_job(scheduler, mode, cfg.cycle_seconds, make_cycle_fn(mode))
+
+    scheduler.start()
+    _install_signal_handlers(asyncio.get_running_loop(), event)
+    logger.info("worker_started modes=%s", len(MODES))
+
+    await event.wait()
+    logger.info("worker_shutdown_requested")
+    scheduler.shutdown(wait=True)
+    logger.info("worker_shutdown_complete")
+
+
+if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    asyncio.run(main())

@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 2 — COMPLETE
-- Active Task: Pending Phase 3 Task 3.1
-- Last Completed Task: Task 2.3 (Worker asyncpg DB access layer + mocked unit tests)
-- Last Updated (UTC): 2026-12-05T06:41Z
+- Current Phase: Phase 3 — IN PROGRESS
+- Active Task: Pending Task 3.2 (Startup sequence)
+- Last Completed Task: Task 3.1 (APScheduler skeleton)
+- Last Updated (UTC): 2026-12-05T09:58Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-05 — Task 3.1 Worker Entrypoint & Asia/Kolkata APScheduler Heartbeat
+- Decision: Task 3.1: AsyncIOScheduler heartbeat, Asia/Kolkata, 60/180/600s intervals from YAML, coalesce + max_instances=1 + misfire 30s, cross-platform SIGINT/SIGTERM handler (Windows fallback via call_soon_threadsafe), standard logging (structlog in 3.3). 6 unit tests, 63 total.
+- Why: Establish the deterministic worker scheduling heartbeat and clean shutdown flow before adding fail-closed startup DB/config checks in Task 3.2.
+- Alternatives rejected: Sync `BlockingScheduler` (incompatible with async `asyncpg` pool) or POSIX-only `loop.add_signal_handler` (raises `NotImplementedError` on Windows).
+- Files affected: `pyproject.toml`, `.pre-commit-config.yaml`, `worker/scheduler.py`, `worker/main.py`, `worker/tests/test_scheduler.py`, `docs/MEMORY.md`
+- config_version before/after: `"v1"` (unchanged)
+
 ### 2026-12-05 — Task 2.3 Worker Async DB Pool & Parameterized Query Helpers
 - Decision: Added `worker/db.py` (`init_pool`, `get_pool`, `close_pool`, `fetch_val`, `fetch_one`, `fetch_all`, `execute`) backed by `asyncpg.create_pool` with `ssl="require"`, `statement_cache_size=0`, `min_size=1`, `max_size=5`, and 5s connect/command timeouts; added 8 mocked unit tests in `worker/tests/test_db.py`; added `asyncpg>=0.29.0`, `asyncpg-stubs>=0.29.0`, and `pytest-asyncio>=0.24.0` to `pyproject.toml` and `.pre-commit-config.yaml`. Total suite: 143 tests (`57` Python + `86` TypeScript).
 - Why: Provide a native async PostgreSQL connection pool enforcing `$1, $2` parameterized queries, fail-closed `MISSING_ENV` checks, secret redaction on pool errors, and `RULES.md` Section 4 5-second DB timeouts.
@@ -100,7 +107,7 @@
 - (none yet)
 
 ## 6. Next Step
-- Phase 3 Task 3.1 — APScheduler + cycle loop scaffold. Wait for `'go'`.
+- Task 3.2 — startup sequence: read `system_state.TRADING_HALTED`, `config_version` mismatch check, `MISSING_ENV` validation, `init_pool()`. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
