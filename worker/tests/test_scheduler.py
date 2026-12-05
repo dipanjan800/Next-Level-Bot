@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import io
 import json
+from unittest.mock import AsyncMock, patch
 
 from shared.logging_config import configure_logging
 from shared.schemas.aliases import Mode
@@ -87,17 +88,20 @@ async def test_replace_existing() -> None:
 
 
 async def test_make_cycle_fn_logs_and_returns_none() -> None:
-    """make_cycle_fn returns an awaitable that logs structured cycle_start JSON."""
+    """make_cycle_fn returns an awaitable that runs run_cycle and logs cycle_start JSON."""
     buf = io.StringIO()
     configure_logging(json_format=True, stream=buf)
     cycle_fn = make_cycle_fn("scalping")
 
-    awaitable = cycle_fn()
-    assert inspect.isawaitable(awaitable)
-    await awaitable
+    mock_fetch = AsyncMock(return_value={"trading_halted": False, "halt_reason": None})
+    with patch("worker.cycle.fetch_one", new=mock_fetch):
+        awaitable = cycle_fn()
+        assert inspect.isawaitable(awaitable)
+        await awaitable
 
-    record = json.loads(buf.getvalue().strip())
-    assert record["event"] == "cycle_start"
-    assert record["mode"] == "scalping"
-    assert len(record["trace_id"]) == 32
-    assert "ts_utc" in record
+    lines = [json.loads(line) for line in buf.getvalue().strip().splitlines()]
+    assert lines[0]["event"] == "cycle_start"
+    assert lines[0]["mode"] == "scalping"
+    assert len(lines[0]["trace_id"]) == 32
+    assert "cycle_ts" in lines[0]
+    assert lines[-1]["event"] == "cycle_complete"

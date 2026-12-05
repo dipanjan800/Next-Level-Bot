@@ -6,7 +6,6 @@ import asyncio
 import signal
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
 from types import FrameType
 
 import structlog
@@ -15,6 +14,7 @@ from dotenv import load_dotenv
 from shared.logging_config import configure_logging, get_logger
 from shared.schemas.aliases import Mode
 from shared.schemas.config_loader import load_strategy_config
+from worker.cycle import run_cycle
 from worker.db import close_pool
 from worker.scheduler import create_scheduler, register_mode_job
 from worker.startup import perform_startup_checks
@@ -26,16 +26,14 @@ _SHUTDOWN_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGINT, signal.SIGTERM)
 
 
 def make_cycle_fn(mode: Mode) -> Callable[[], Awaitable[None]]:
-    """Build the async cycle heartbeat coroutine binding a per-cycle trace_id."""
+    """Build the async cycle coroutine binding a per-cycle trace_id."""
 
     async def _cycle() -> None:
         trace_id = uuid.uuid4().hex
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(trace_id=trace_id, mode=mode)
         try:
-            ts_utc = datetime.now(UTC).isoformat()
-            logger = get_logger(__name__)
-            logger.info("cycle_start", ts_utc=ts_utc)
+            await run_cycle(mode)
         finally:
             structlog.contextvars.clear_contextvars()
 

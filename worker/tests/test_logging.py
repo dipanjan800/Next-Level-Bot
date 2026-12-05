@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import structlog
@@ -54,16 +55,18 @@ async def test_cycle_generates_trace_id() -> None:
     configure_logging(json_format=True, stream=buf)
 
     cycle_fn = make_cycle_fn("intraday")
-    await cycle_fn()
-    await cycle_fn()
+    mock_fetch = AsyncMock(return_value={"trading_halted": False, "halt_reason": None})
+    with patch("worker.cycle.fetch_one", new=mock_fetch):
+        await cycle_fn()
+        await cycle_fn()
 
     lines = [json.loads(line) for line in buf.getvalue().strip().splitlines()]
-    assert len(lines) == 2
-    assert lines[0]["event"] == "cycle_start"
-    assert lines[0]["mode"] == "intraday"
-    assert len(lines[0]["trace_id"]) == 32
-    assert len(lines[1]["trace_id"]) == 32
-    assert lines[0]["trace_id"] != lines[1]["trace_id"]
+    start_lines = [entry for entry in lines if entry["event"] == "cycle_start"]
+    assert len(start_lines) == 2
+    assert start_lines[0]["mode"] == "intraday"
+    assert len(start_lines[0]["trace_id"]) == 32
+    assert len(start_lines[1]["trace_id"]) == 32
+    assert start_lines[0]["trace_id"] != start_lines[1]["trace_id"]
     assert structlog.contextvars.get_contextvars() == {}
 
 

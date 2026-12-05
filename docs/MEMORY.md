@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 3 — IN PROGRESS
-- Active Task: Pending Task 3.4 (Cycle scaffold)
-- Last Completed Task: Task 3.3 (structlog + contextvars trace_id)
-- Last Updated (UTC): 2026-12-05T10:42Z
+- Current Phase: Phase 3 — COMPLETE
+- Active Task: Pending Phase 4 Task 4.1 (Delta WebSocket)
+- Last Completed Task: Task 3.4 (Cycle scaffold)
+- Last Updated (UTC): 2026-12-05T10:49Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-05 — Task 3.4 Deterministic Cycle Scaffold & Live Halt Check (Phase 3 Complete)
+- Decision: Task 3.4: run_cycle scaffold with live DB halt check (fail-closed), 7 placeholder stages (data, gate, regime, structure, risk, advisory, execution), top-level exception handling to protect scheduler. Phase 3 complete.
+- Why: Ensure every scheduled cycle queries live DB kill-switch state before downstream stages, fails closed on missing state or errors, and isolates exceptions from crashing APScheduler.
+- Alternatives rejected: Caching `trading_halted` only at startup (misses runtime dashboard halts) or letting stage exceptions propagate into APScheduler loop.
+- Files affected: `worker/cycle.py`, `worker/main.py`, `worker/tests/{test_cycle.py,test_scheduler.py,test_logging.py}`, `docs/MEMORY.md`
+- config_version before/after: `"v1"` (unchanged)
+
 ### 2026-12-05 — Task 3.3 Structured Logging (structlog) & Contextvars Trace ID
 - Decision: Task 3.3: structlog with ProcessorFormatter for stdlib bridging, LOG_FORMAT env var (json/console), redact_sensitive_fields processor, contextvars-based trace_id per cycle. 4 unit tests.
 - Why: Correlate worker cycle logs end-to-end across downstream async calls and third-party libraries while guaranteeing API keys, TOTP, JWTs, and DB DSNs are redacted before output.
@@ -121,7 +128,7 @@
 - (none yet)
 
 ## 6. Next Step
-- Task 3.4 — Cycle scaffold. Wait for `'go'`.
+- Phase 4 Task 4.1 — Delta WebSocket client. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
