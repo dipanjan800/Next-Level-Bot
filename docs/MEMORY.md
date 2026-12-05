@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 3 — IN PROGRESS
-- Active Task: Pending Task 3.2 (Startup sequence)
-- Last Completed Task: Task 3.1 (APScheduler skeleton)
-- Last Updated (UTC): 2026-12-05T09:58Z
+- Active Task: Pending Task 3.3 (structlog)
+- Last Completed Task: Task 3.2 (Startup sequence + Seeder)
+- Last Updated (UTC): 2026-12-05T10:12Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-05 — Task 3.2 Fail-Closed Startup Checks & Config Version Seeder
+- Decision: Task 3.2: Fail-closed startup checks (env validation, init_pool, system_state halt warning, config_version match). Added scripts/seed_config_versions.py to populate DB on first run.
+- Why: Guarantee worker never schedules trading cycles with missing credentials, unseeded state, or stale/mismatched strategy YAML versions, while ensuring DB pool cleanup on any startup error.
+- Alternatives rejected: Crashing when `system_state.trading_halted` is true (prevents dashboard-visible heartbeat/status), or seeding `config_versions` without transactional deactivation of prior active rows.
+- Files affected: `worker/startup.py`, `worker/main.py`, `worker/tests/test_startup.py`, `scripts/seed_config_versions.py`, `docs/MEMORY.md`
+- config_version before/after: `"v1"` (unchanged)
+
 ### 2026-12-05 — Task 3.1 Worker Entrypoint & Asia/Kolkata APScheduler Heartbeat
 - Decision: Task 3.1: AsyncIOScheduler heartbeat, Asia/Kolkata, 60/180/600s intervals from YAML, coalesce + max_instances=1 + misfire 30s, cross-platform SIGINT/SIGTERM handler (Windows fallback via call_soon_threadsafe), standard logging (structlog in 3.3). 6 unit tests, 63 total.
 - Why: Establish the deterministic worker scheduling heartbeat and clean shutdown flow before adding fail-closed startup DB/config checks in Task 3.2.
@@ -107,7 +114,7 @@
 - (none yet)
 
 ## 6. Next Step
-- Task 3.2 — startup sequence: read `system_state.TRADING_HALTED`, `config_version` mismatch check, `MISSING_ENV` validation, `init_pool()`. Wait for `'go'`.
+- Task 3.3 — structlog + trace_id. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

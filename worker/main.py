@@ -13,7 +13,9 @@ from dotenv import load_dotenv
 
 from shared.schemas.aliases import Mode
 from shared.schemas.config_loader import load_strategy_config
+from worker.db import close_pool
 from worker.scheduler import create_scheduler, register_mode_job
+from worker.startup import perform_startup_checks
 
 __all__ = ["MODES", "main", "make_cycle_fn"]
 
@@ -50,23 +52,28 @@ def _install_signal_handlers(
 
 
 async def main(stop_event: asyncio.Event | None = None) -> None:
-    """Load environment and configs, run the scheduler, and wait for shutdown."""
+    """Load environment, run fail-closed startup checks, and run the scheduler."""
     load_dotenv()
     event = stop_event if stop_event is not None else asyncio.Event()
-    scheduler = create_scheduler()
 
-    for mode in MODES:
-        cfg = load_strategy_config(mode)
-        register_mode_job(scheduler, mode, cfg.cycle_seconds, make_cycle_fn(mode))
+    try:
+        await perform_startup_checks()
+        scheduler = create_scheduler()
 
-    scheduler.start()
-    _install_signal_handlers(asyncio.get_running_loop(), event)
-    logger.info("worker_started modes=%s", len(MODES))
+        for mode in MODES:
+            cfg = load_strategy_config(mode)
+            register_mode_job(scheduler, mode, cfg.cycle_seconds, make_cycle_fn(mode))
 
-    await event.wait()
-    logger.info("worker_shutdown_requested")
-    scheduler.shutdown(wait=True)
-    logger.info("worker_shutdown_complete")
+        scheduler.start()
+        _install_signal_handlers(asyncio.get_running_loop(), event)
+        logger.info("worker_started modes=%s", len(MODES))
+
+        await event.wait()
+        logger.info("worker_shutdown_requested")
+        scheduler.shutdown(wait=True)
+        logger.info("worker_shutdown_complete")
+    finally:
+        await close_pool()
 
 
 if __name__ == "__main__":
