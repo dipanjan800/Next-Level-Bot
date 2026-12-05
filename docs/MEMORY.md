@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 4 — IN PROGRESS
-- Active Task: Pending Task 4.2 (REST Backfill)
-- Last Completed Task: Task 4.1 (Delta WebSocket client)
-- Last Updated (UTC): 2026-12-05T11:11Z
+- Active Task: Pending Task 4.3 (Redis Rate Limits)
+- Last Completed Task: Task 4.2 (REST Backfill)
+- Last Updated (UTC): 2026-12-05T11:24Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-05 — Task 4.2 Delta REST Candle Backfill & Gap Guard
+- Decision: Task 4.2: DeltaRestClient with httpx (30s timeout, 429 retry). WebSocket backfill keyed by (symbol, timeframe), sorted ascending, gap > 2x timeframe blocked with DATA_GAP_DETECTED. 6 unit tests.
+- Why: Recover short WebSocket disconnect gaps cleanly in chronological order without false triggers at initial startup or unsafe automatic trading after large data outages.
+- Alternatives rejected: Keying `last_ts` only by `symbol`, skipping reverse-chronological sorting, or backfilling on initial boot before any candle arrives.
+- Files affected: `pyproject.toml`, `.pre-commit-config.yaml`, `worker/data/{rest_client.py,delta_ws.py}`, `worker/tests/test_rest_client.py`, `docs/MEMORY.md`
+- config_version before/after: `"v1"` (unchanged)
+
 ### 2026-12-05 — Task 4.1 Delta WebSocket Client & Candle Contract
 - Decision: Task 4.1: DeltaWebSocketClient with websockets>=12.0, supports compact/verbose keys + microseconds, background task in main.py, reconnect with 1-60s backoff, KILL_WS_DISCONNECT log after 30s. 6 unit tests.
 - Why: Stream real-time 1m/15m/1h BTCUSD/ETHUSD/PAXGUSD candlesticks over Delta India WebSocket with deterministic backoff and 30s disconnect visibility without blocking APScheduler startup or shutdown.
@@ -135,7 +142,7 @@
 - (none yet)
 
 ## 6. Next Step
-- Task 4.2 — REST backfill. Wait for `'go'`.
+- Task 4.3 — Redis Rate Limiter. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
