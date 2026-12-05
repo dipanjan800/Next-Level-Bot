@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 4 — IN PROGRESS
-- Active Task: Pending Task 4.4 (Redis Fail-Closed + HALTED_AUTO)
-- Last Completed Task: Task 4.3 (Redis Rate Limiter)
-- Last Updated (UTC): 2026-12-05T12:00Z
+- Current Phase: Phase 4 — COMPLETE
+- Active Task: Pending Phase 5 Task 5.1 (Data Quality & Pre-Trade Gate)
+- Last Completed Task: Task 4.4 (Redis Fail-Closed + HALTED_AUTO)
+- Last Updated (UTC): 2026-12-05T15:28Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-05 — Task 4.4 Redis Health Monitor & Auto-Halt (Phase 4 Complete)
+- Decision: Task 4.4: RedisHealthMonitor with 10s block and 60s HALTED_AUTO (DB update with trading_halted=false guard). Phase 4 complete (Data Ingestion).
+- Why: Guarantee Redis outages >10s block outbound entries immediately and prolonged >60s outages persist HALTED_AUTO to PostgreSQL without overwriting manual halts or crashing on DB errors.
+- Alternatives rejected: Polling Redis synchronously in cycles without background monitoring or un-halting system_state automatically on ping recovery.
+- Files affected: `worker/data/redis_health.py`, `worker/main.py`, `worker/tests/test_redis_health.py`, `docs/MEMORY.md`
+- config_version before/after: `"v1"` (unchanged)
+
 ### 2026-12-05 — Task 4.3 Redis Sliding-Window Rate Limiter
 - Decision: Task 4.3: redis.asyncio with Lua script for weighted sliding window (500/1s and 20k/5m). Fail-closed on Redis errors. RateLimitExceeded raised in REST client, caught in WS backfill.
 - Why: Enforce Delta API rate limits atomically across concurrent async tasks with 5s Redis timeouts and fail-closed REDIS_UNAVAILABLE protection without risking partial window consumption or IP bans.
@@ -149,7 +156,7 @@
 - (none yet)
 
 ## 6. Next Step
-- Task 4.4 — Redis fail-closed behavior and `HALTED_AUTO`. Wait for `'go'`.
+- Phase 5 Task 5.1 — Data quality gate (`DATA_STALE`, `DATA_MALFORMED`, `MACRO_BLACKOUT`). Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

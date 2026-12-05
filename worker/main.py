@@ -17,6 +17,7 @@ from shared.schemas.aliases import Mode
 from shared.schemas.config_loader import load_strategy_config
 from worker.cycle import run_cycle
 from worker.data.delta_ws import DeltaWebSocketClient
+from worker.data.redis_health import RedisHealthMonitor
 from worker.data.rest_client import DeltaRestClient
 from worker.db import close_pool
 from worker.scheduler import create_scheduler, register_mode_job
@@ -67,6 +68,8 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
     event = stop_event if stop_event is not None else asyncio.Event()
     ws_client: DeltaWebSocketClient | None = None
     ws_task: asyncio.Task[None] | None = None
+    health_monitor: RedisHealthMonitor | None = None
+    health_task: asyncio.Task[None] | None = None
 
     try:
         await perform_startup_checks()
@@ -81,6 +84,8 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
         rate_limiter = DeltaRateLimiter(get_redis())
         ws_client = DeltaWebSocketClient(rest_client=DeltaRestClient(rate_limiter=rate_limiter))
         ws_task = asyncio.create_task(ws_client.run(), name="delta_ws")
+        health_monitor = RedisHealthMonitor(get_redis())
+        health_task = asyncio.create_task(health_monitor.run(), name="redis_health")
         _install_signal_handlers(asyncio.get_running_loop(), event)
         logger.info("worker_started", modes=len(MODES))
 
@@ -95,6 +100,12 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
             ws_task.cancel()
             await asyncio.gather(ws_task, return_exceptions=True)
             logger.info("ws_client_stopped")
+        if health_monitor is not None:
+            health_monitor.stop()
+        if health_task is not None:
+            health_task.cancel()
+            await asyncio.gather(health_task, return_exceptions=True)
+            logger.info("redis_health_stopped")
         await close_redis()
         await close_pool()
 
