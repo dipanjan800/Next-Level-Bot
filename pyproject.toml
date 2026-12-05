@@ -6,6 +6,7 @@ requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.10",
     "pyyaml>=6.0.0",
+    "asyncpg>=0.29.0",
 ]
 
 [project.optional-dependencies]
@@ -13,6 +14,8 @@ dev = [
     "ruff>=0.8.0",
     "mypy>=1.13.0",
     "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+    "asyncpg-stubs>=0.29.0",
     "pre-commit>=4.0.0",
     "detect-secrets>=1.5.0",
     "types-PyYAML>=6.0.0",
@@ -48,6 +51,8 @@ warn_return_any = true
 [tool.pytest.ini_options]
 testpaths = ["backend", "worker", "shared", "tests"]
 addopts = "-q --strict-markers"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "unit: offline unit tests with mocked external I/O",
     "integration: tests targeting Delta India demo/testnet only",
