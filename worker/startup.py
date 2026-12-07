@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 
+from shared.constants.db import SYSTEM_STATE_SINGLETON_ID
 from shared.constants.reason_codes import ReasonCode
 from shared.schemas.aliases import Mode
 from shared.schemas.config_loader import load_strategy_config
@@ -27,7 +28,6 @@ __all__ = [
 
 REQUIRED_ENV_VARS: tuple[str, ...] = ("SUPABASE_DB_URL", "DELTA_API_KEY", "DELTA_API_SECRET")
 MODES: tuple[Mode, ...] = ("scalping", "intraday", "swing")
-SYSTEM_STATE_SINGLETON_ID = 1
 _PLACEHOLDER_ENV_VALUE = "REPLACE_ME"
 
 _SQL_SYSTEM_STATE = "SELECT state, trading_halted, halt_reason FROM system_state WHERE id = $1"

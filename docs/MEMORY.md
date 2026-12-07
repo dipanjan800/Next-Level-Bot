@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 8 — IN PROGRESS
-- Active Task: Pending Task 8.3b (Kill-switch state machine)
-- Last Completed Task: Task 8.3a (Portfolio DD tracker)
-- Last Updated (UTC): 2026-12-07T12:55Z
+- Active Task: Pending Task 8.3c (Wire DD + kill-switch into _stage_risk)
+- Last Completed Task: Task 8.3b (Kill-switch state machine)
+- Last Updated (UTC): 2026-12-07T13:58Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 8.3b Kill-Switch State Machine (system_state)
+- Task 8.3b: Implemented `KillSwitchState(StrEnum)` (`NORMAL`, `HALTED_AUTO`, `HALTED_MANUAL`, `RECOVERING`) and exact 6-edge `ALLOWED_TRANSITIONS` in `worker/risk/kill_switch.py` honoring `0002_support_tables.sql` CHECK invariants (`RECOVERING` keeps `halt_cleared_* = NULL`; `-> NORMAL` sets `halt_cleared_at/by` preserving `halt_triggered_at`). Consolidated `SYSTEM_STATE_SINGLETON_ID = 1` in `shared/constants/db.py`. Daily 2% / Weekly 5% auto-resume uses 1-step atomic `HALTED_AUTO -> NORMAL` gated on both IST rollover and `1h` cooldown (`can_auto_resume`). Read errors fail-closed to synthetic `HALTED_AUTO` (`TRADING_HALTED`); `UPDATE 0` concurrency loss returns `False` cleanly.
+
 ### 2026-12-07 — Task 8.3a Portfolio Drawdown Tracker & Peak Equity Persistence
 - Task 8.3a: Portfolio DD tracker. Hybrid DD (peak-based cumulative via `min(0, ...)`, PnL-based daily/weekly). Inclusive boundaries (`<= -limit`). `Decimal` throughout (`PORTFOLIO_DD_MAX_DECIMAL`, `DAILY_LOSS_PCT_MAX_DECIMAL`, `WEEKLY_LOSS_PCT_MAX_DECIMAL`). Migration `0003_peak_equity.sql` + `0003_rls_peak_equity.sql`. Precedence: `DRAWDOWN_LIMIT_15PCT` > `WEEKLY_LOSS_5PCT` > `DAILY_LOSS_2PCT`. `should_halt=False` for DD (halt only in 8.3b). DB read fail-closed, peak write fail-soft. Fees subtracted (`SUM(COALESCE(realized_pnl, 0) - fees)`).
 
@@ -212,6 +215,8 @@
 - `expected_hold_hours=24` for swing over-estimates funding cost by 1.5–3x (actual holds average 8–12h). Add empirical tracking post-dry-run to tune.
 - `8.1b-ii`'s `adjusted_tp_pct` is placeholder (uses `DEFAULT_STARTUP_SL_PCT`). `8.2` recomputes funding authoritatively on real ATR `tp_pct`. Never trust `eligible_signal.adjusted_tp_pct` for final sizing.
 - 13 tables now (12 + `peak_equity`). `trades` table contract: `realized_pnl` stores GROSS PnL (before fees), `fees` stores total fees. `portfolio_risk` computes net = `realized_pnl - fees`. Phase 10 MUST write GROSS into `realized_pnl` (never NET — would double-count fees).
+- **CRITICAL INCIDENT (2026-12-07):** Discovered that Task 2.2b "applied migrations" state did not match the live `.env` Supabase DB — only `peak_equity` (`0003`) and `is_authenticated()` (`0000`) were present, while 12 tables and 12 RLS policies were missing (caught when Step 1 `INSERT INTO trades` failed with `relation "trades" does not exist`). Action taken: applied `0001_core_trading_tables.sql`, `0002_support_tables.sql`, and policy files `0000`–`0003`. Verified 13 tables (`rowsecurity=true`), 13 policies, `system_state` (`NORMAL`), and functional `authenticated` (`1` row with UUID `sub`) vs `anon` (`0` rows) RLS enforcement.
+- **Lesson learned:** "Tests pass" ≠ "DB correct". Python unit tests are 100% mocked and never touch the real DB. Integration checks against Supabase MUST be re-verified with actual schema/query checks after any environment change.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -222,9 +227,10 @@
 - Funding TP adjustment is direction-agnostic (`abs()`). Favorable funding (negative for long, positive for short) does NOT reduce TP in v1; direction-aware deferred to v2 (`FUNDING_COST_REJECTED` unused in v1).
 - Tick rounding: SL rounds AWAY from entry (conservative). TP rounds nearest. Bracket geometry re-verified post-rounding.
 - DD breaches block entries (`allowed=False`, `should_halt=False`). Kill-switch (8.3b) sets `should_halt=True` for system failures (`KILL_API_ERRORS`, `KILL_WS_DISCONNECT`, `KILL_LLM_TIMEOUT`, etc.). Do NOT conflate.
+- On dirty reconciliation during `RECOVERING`, stay in `RECOVERING` (never transition `RECOVERING -> HALTED_*`); log `reconciliation_failed_staying_recovering`.
 
 ## 6. Next Step
-- Task 8.3b — Kill-switch state machine (`NORMAL`/`HALTED_AUTO`/`RECOVERING`, DB persistence, 3 API errors / WS disconnect / LLM timeout triggers). HIGH RISK. Wait for `'go'`.
+- Task 8.3c — Wire portfolio DD + kill-switch state machine (`auto_resume_check`, `read_current_state`, DD halts) into `_stage_risk`. HIGH RISK. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

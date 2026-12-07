@@ -14,11 +14,12 @@ from shared.constants.risk_limits import (
     KELLY_FRACTION_MAX_DECIMAL,
     LEVERAGE_MAX_DECIMAL,
 )
-from shared.schemas.aliases import Mode, UtcDatetime
+from shared.schemas.aliases import HaltStateName, Mode, UtcDatetime
 from shared.schemas.strategy_signal import StrategySignal
 
 __all__ = [
     "EligibleSignal",
+    "HaltStateSnapshot",
     "PortfolioLimitVerdict",
     "PortfolioRiskState",
     "PositionIntent",
@@ -136,3 +137,17 @@ class PortfolioLimitVerdict(BaseModel):
         if not self.allowed and self.reason_code is None:
             raise ValueError("allowed=False requires a non-None reason_code")
         return self
+
+
+class HaltStateSnapshot(BaseModel):
+    """Database snapshot of singleton system_state (allows synthetic fail-closed fallback)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    state: HaltStateName
+    trading_halted: bool
+    halt_reason: ReasonCode | None = None
+    halt_triggered_at: UtcDatetime | datetime | None = None
+    halt_cleared_at: UtcDatetime | datetime | None = None
+    halt_cleared_by: str | None = Field(default=None, min_length=1, max_length=100)
+    ts_utc: UtcDatetime | datetime

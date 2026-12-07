@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 import redis.asyncio as aioredis
 
+from shared.constants.db import SYSTEM_STATE_SINGLETON_ID
 from shared.constants.reason_codes import ReasonCode
 from shared.constants.risk_limits import DEFAULT_EQUITY_INR, DEFAULT_STARTUP_SL_PCT
 from shared.logging_config import get_logger
@@ -48,7 +49,6 @@ from worker.strategy.structure_state import save_structure_snapshot
 
 __all__ = ["SYSTEM_STATE_SINGLETON_ID", "run_cycle"]
 
-SYSTEM_STATE_SINGLETON_ID = 1
 _SQL_HALT_CHECK = "SELECT trading_halted, halt_reason FROM system_state WHERE id = $1"
 
 _PLACEHOLDER_SYMBOL = "ETHUSD"

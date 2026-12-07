@@ -14,6 +14,7 @@ from time import monotonic
 import redis.asyncio as aioredis
 from redis.exceptions import RedisError
 
+from shared.constants.db import SYSTEM_STATE_SINGLETON_ID
 from shared.constants.reason_codes import ReasonCode
 from shared.logging_config import get_logger
 from worker.db import execute
@@ -32,7 +33,6 @@ DEFAULT_PING_INTERVAL_SEC = 5.0
 DEFAULT_PING_TIMEOUT_SEC = 5.0
 DEFAULT_THRESHOLD_WARN_SEC = 10.0
 DEFAULT_THRESHOLD_HALT_SEC = 60.0
-SYSTEM_STATE_SINGLETON_ID = 1
 HALTED_AUTO_STATE = "HALTED_AUTO"
 
 _SQL_TRIGGER_AUTO_HALT = """
