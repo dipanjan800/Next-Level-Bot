@@ -10,6 +10,8 @@ from worker.strategy.registry import (
     register,
 )
 from worker.strategy.structure import StructureNoConfluenceError, detect_structure
+from worker.strategy.structure_state import save_structure_snapshot
+from worker.strategy.swing import SwingStrategy
 
 __all__ = [
     "STRATEGY_REGISTRY",
@@ -18,6 +20,7 @@ __all__ = [
     "RegimeNoTradeError",
     "Strategy",
     "StructureNoConfluenceError",
+    "SwingStrategy",
     "check_mtf_alignment",
     "classify_regime",
     "detect_structure",
@@ -25,4 +28,5 @@ __all__ = [
     "get_strategy",
     "list_registered_modes",
     "register",
+    "save_structure_snapshot",
 ]

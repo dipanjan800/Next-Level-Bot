@@ -15,6 +15,7 @@ from shared.logging_config import get_logger
 from shared.schemas.aliases import Mode
 from shared.schemas.candle import Candle
 from shared.schemas.config_loader import load_strategy_config
+from shared.schemas.strategy_signal import StrategySignal
 from shared.schemas.structure import StructureState
 from worker.data.candle_buffer import get_default_buffer
 from worker.data.delta_ws import DEFAULT_SYMBOLS
@@ -24,10 +25,12 @@ from worker.gates.gate_cache import compute_gate_cache_ttl, get_cached_gate, set
 from worker.gates.indicators import MIN_CANDLES_FOR_INDICATORS
 from worker.gates.macro_blackout import MacroBlackoutError, find_active_blackout_event
 from worker.gates.pre_trade import GateBlockedError, check_pre_trade_gate
+from worker.strategy import evaluate_with_guards, get_strategy
 from worker.strategy.mtf_resolver import MTFConflictError, check_mtf_alignment
 from worker.strategy.regime import RegimeClassification, RegimeNoTradeError, classify_regime
 from worker.strategy.regime_state import save_snapshot, save_state
 from worker.strategy.structure import StructureNoConfluenceError, detect_structure
+from worker.strategy.structure_state import save_structure_snapshot
 
 __all__ = ["SYSTEM_STATE_SINGLETON_ID", "run_cycle"]
 
@@ -236,6 +239,7 @@ async def _stage_structure(
             min_required=MIN_CANDLES_FOR_INDICATORS,
         )
         structure = detect_structure(symbol, mode, candles or [], cfg.structure)
+        await save_structure_snapshot(structure, cfg)
         if structure.signal == "NONE":
             no_confluence.append(symbol)
         else:
@@ -253,8 +257,57 @@ async def _stage_structure(
     return passed_structures
 
 
-async def _stage_risk(mode: Mode) -> None:
+async def _stage_strategy(
+    mode: Mode,
+    structures: list[StructureState],
+    aligned_classifications: list[RegimeClassification],
+) -> list[StrategySignal]:
+    """Instantiate registered Strategy for mode and evaluate each passing structure."""
+    try:
+        strategy_cls = get_strategy(mode)
+    except KeyError:
+        logger.info(
+            "cycle_stage",
+            stage="strategy",
+            status="unregistered_mode_skipped",
+            mode=mode,
+        )
+        return []
+
+    cfg = load_strategy_config(mode)
+    strategy = strategy_cls(cfg)
+    buffer = get_default_buffer()
+    regime_by_symbol = {item.symbol: item for item in aligned_classifications}
+    signals: list[StrategySignal] = []
+
+    for structure in structures:
+        candles = buffer.get_candles(structure.symbol, cfg.timeframe)
+        if candles is None:
+            continue
+        regime = regime_by_symbol.get(structure.symbol)
+        if regime is None:
+            continue
+        signal = await evaluate_with_guards(strategy, candles, regime, structure)
+        signals.append(signal)
+
+    logger.info(
+        "cycle_stage",
+        stage="strategy",
+        mode=mode,
+        signals_count=len(signals),
+        long_count=sum(1 for sig in signals if sig.signal == "LONG"),
+        short_count=sum(1 for sig in signals if sig.signal == "SHORT"),
+        none_count=sum(1 for sig in signals if sig.signal == "NONE"),
+    )
+    return signals
+
+
+async def _stage_risk(
+    mode: Mode,
+    signals: list[StrategySignal] | None = None,
+) -> None:
     """Placeholder for Phase 8 portfolio limits and Kelly risk sizing."""
+    _ = signals
     logger.info("cycle_stage", stage="risk", mode=mode)
 
 
@@ -300,8 +353,9 @@ async def run_cycle(mode: Mode) -> None:
         passed_symbols = await _stage_gate(mode)
         classifications = await _stage_regime(mode, passed_symbols)
         aligned = await _stage_mtf(mode, classifications)
-        await _stage_structure(mode, aligned)
-        await _stage_risk(mode)
+        passed_structures = await _stage_structure(mode, aligned)
+        signals = await _stage_strategy(mode, passed_structures, aligned)
+        await _stage_risk(mode, signals)
         await _stage_advisory(mode)
         await _stage_execution(mode)
 

@@ -88,6 +88,7 @@ async def test_cycle_generates_trace_id() -> None:
             "worker.cycle.detect_structure",
             return_value=make_long_structure(mode="intraday"),
         ),
+        patch("worker.cycle.save_structure_snapshot", new=AsyncMock(return_value=None)),
     ):
         await cycle_fn()
         await cycle_fn()

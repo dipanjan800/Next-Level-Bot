@@ -318,6 +318,7 @@ async def test_cycle_aborts_when_all_symbols_none() -> None:
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
         patch("worker.cycle.detect_structure", return_value=none_state),
+        patch("worker.cycle.save_structure_snapshot", new=AsyncMock(return_value=None)),
     ):
         await run_cycle("scalping")
 
@@ -367,6 +368,7 @@ async def test_cycle_proceeds_when_some_symbols_have_confluence() -> None:
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
         patch("worker.cycle.detect_structure", side_effect=[none_btc, long_eth, none_paxg]),
+        patch("worker.cycle.save_structure_snapshot", new=AsyncMock(return_value=None)),
     ):
         await run_cycle("scalping")
 

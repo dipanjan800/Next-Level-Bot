@@ -251,6 +251,7 @@ async def test_cycle_aborts_on_all_symbols_mtf_conflict() -> None:
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)) as mock_snap,
         patch("worker.cycle.detect_structure", return_value=make_long_structure()),
+        patch("worker.cycle.save_structure_snapshot", new=AsyncMock(return_value=None)),
     ):
         await run_cycle("scalping")
 
@@ -300,6 +301,7 @@ async def test_cycle_proceeds_if_some_symbols_aligned() -> None:
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)) as mock_snap,
         patch("worker.cycle.detect_structure", return_value=make_long_structure()),
+        patch("worker.cycle.save_structure_snapshot", new=AsyncMock(return_value=None)),
     ):
         await run_cycle("scalping")
 

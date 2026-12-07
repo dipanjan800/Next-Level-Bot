@@ -12,6 +12,7 @@ import structlog
 
 from shared.constants.reason_codes import ReasonCode
 from shared.logging_config import configure_logging
+from shared.schemas.strategy_signal import StrategySignal
 from worker.cycle import run_cycle
 from worker.main import make_cycle_fn
 from worker.strategy.regime import RegimeClassification
@@ -57,6 +58,21 @@ def _gate_pass_context() -> Iterator[None]:
         stack.enter_context(patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)))
         stack.enter_context(
             patch("worker.cycle.detect_structure", return_value=make_long_structure())
+        )
+        stack.enter_context(
+            patch("worker.cycle.save_structure_snapshot", new=AsyncMock(return_value=None))
+        )
+        sample_signal = StrategySignal(
+            signal="LONG",
+            confidence=0.85,
+            reason_code=None,
+            strategy_mode="swing",
+            config_version="v1",
+            ts_utc=make_long_structure().ts_utc,
+        )
+        stack.enter_context(patch("worker.cycle.get_strategy", return_value=MagicMock()))
+        stack.enter_context(
+            patch("worker.cycle.evaluate_with_guards", new=AsyncMock(return_value=sample_signal))
         )
         yield
 
@@ -121,6 +137,7 @@ async def test_cycle_proceeds_if_not_halted() -> None:
         "regime",
         "mtf",
         "structure",
+        "strategy",
         "risk",
         "advisory",
         "execution",
@@ -186,7 +203,7 @@ async def test_cycle_logs_trace_id() -> None:
         structlog.contextvars.clear_contextvars()
 
     logs = _parse_json_logs(buf)
-    assert len(logs) == 11
+    assert len(logs) == 12
     assert all(entry.get("trace_id") == "trace_abc_123" for entry in logs)
 
 
