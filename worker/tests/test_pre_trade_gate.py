@@ -172,6 +172,10 @@ async def test_gate_uses_redis_cache_on_repeat_call() -> None:
         ),
         patch("worker.cycle.check_pre_trade_gate") as mock_eval,
         patch("worker.cycle.classify_regime", new=AsyncMock(return_value=sample_regime)),
+        patch(
+            "worker.cycle.check_mtf_alignment",
+            new=AsyncMock(return_value=([sample_regime], {})),
+        ),
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
     ):
@@ -292,6 +296,10 @@ async def test_cycle_proceeds_if_any_symbol_passes() -> None:
             ],
         ),
         patch("worker.cycle.classify_regime", new=AsyncMock(return_value=sample_regime)),
+        patch(
+            "worker.cycle.check_mtf_alignment",
+            new=AsyncMock(return_value=([sample_regime], {})),
+        ),
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
     ):

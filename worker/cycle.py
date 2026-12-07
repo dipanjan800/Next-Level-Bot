@@ -23,6 +23,7 @@ from worker.gates.gate_cache import compute_gate_cache_ttl, get_cached_gate, set
 from worker.gates.indicators import MIN_CANDLES_FOR_INDICATORS
 from worker.gates.macro_blackout import MacroBlackoutError, find_active_blackout_event
 from worker.gates.pre_trade import GateBlockedError, check_pre_trade_gate
+from worker.strategy.mtf_resolver import MTFConflictError, check_mtf_alignment
 from worker.strategy.regime import RegimeClassification, RegimeNoTradeError, classify_regime
 from worker.strategy.regime_state import save_snapshot, save_state
 
@@ -165,7 +166,6 @@ async def _stage_regime(
                 "adx_value": classification.adx_value,
             },
         )
-        await save_snapshot(classification, cfg)
         classifications.append(classification)
 
     logger.info(
@@ -184,6 +184,32 @@ async def _stage_regime(
     if not classifications or all(c.regime == "NO_TRADE_ZONE" for c in classifications):
         raise RegimeNoTradeError()
     return classifications
+
+
+async def _stage_mtf(
+    mode: Mode,
+    classifications: list[RegimeClassification],
+) -> list[RegimeClassification]:
+    """Resolve MTF conflicts against upper TF (1h), persist regime_snapshots, and filter setups."""
+    cfg = load_strategy_config(mode)
+    buffer = get_default_buffer()
+    resolved, conflicts = await check_mtf_alignment(classifications, mode, buffer)
+
+    for item in resolved:
+        await save_snapshot(item, cfg)
+
+    aligned = [c for c in resolved if c.mtf_aligned and c.regime != "NO_TRADE_ZONE"]
+    logger.info(
+        "cycle_stage",
+        stage="mtf",
+        mode=mode,
+        aligned_symbols=[c.symbol for c in aligned],
+        conflicted_symbols=list(conflicts),
+        conflicts=conflicts,
+    )
+    if not aligned:
+        raise MTFConflictError(conflicts)
+    return aligned
 
 
 async def _stage_structure(mode: Mode) -> None:
@@ -236,7 +262,8 @@ async def run_cycle(mode: Mode) -> None:
 
         await _stage_data(mode)
         passed_symbols = await _stage_gate(mode)
-        await _stage_regime(mode, passed_symbols)
+        classifications = await _stage_regime(mode, passed_symbols)
+        await _stage_mtf(mode, classifications)
         await _stage_structure(mode)
         await _stage_risk(mode)
         await _stage_advisory(mode)
@@ -257,6 +284,15 @@ async def run_cycle(mode: Mode) -> None:
             mode=mode,
             outcome="ABORT",
             reason_code=exc.reason_code.value,
+        )
+        return
+    except MTFConflictError as exc:
+        logger.warning(
+            "cycle_aborted",
+            mode=mode,
+            outcome="ABORT",
+            reason_code=exc.reason_code.value,
+            conflicts=exc.conflicts,
         )
         return
     except MacroBlackoutError as exc:

@@ -46,6 +46,12 @@ def _gate_pass_context() -> Iterator[None]:
         stack.enter_context(
             patch("worker.cycle.classify_regime", new=AsyncMock(return_value=sample_regime))
         )
+        stack.enter_context(
+            patch(
+                "worker.cycle.check_mtf_alignment",
+                new=AsyncMock(return_value=([sample_regime], {})),
+            )
+        )
         stack.enter_context(patch("worker.cycle.save_state", new=AsyncMock(return_value=None)))
         stack.enter_context(patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)))
         yield
@@ -109,6 +115,7 @@ async def test_cycle_proceeds_if_not_halted() -> None:
         "data",
         "gate",
         "regime",
+        "mtf",
         "structure",
         "risk",
         "advisory",
@@ -154,7 +161,7 @@ async def test_cycle_handles_stage_error_gracefully() -> None:
     stages = [entry["stage"] for entry in logs if entry["event"] == "cycle_stage"]
     errors = [entry for entry in logs if entry["event"] == "cycle_error"]
 
-    assert stages == ["halt_check", "data", "gate", "regime"]
+    assert stages == ["halt_check", "data", "gate", "regime", "mtf"]
     assert len(errors) == 1
     assert errors[0]["error_type"] == "ValueError"
     assert not any(entry["event"] == "cycle_complete" for entry in logs)
@@ -175,7 +182,7 @@ async def test_cycle_logs_trace_id() -> None:
         structlog.contextvars.clear_contextvars()
 
     logs = _parse_json_logs(buf)
-    assert len(logs) == 10
+    assert len(logs) == 11
     assert all(entry.get("trace_id") == "trace_abc_123" for entry in logs)
 
 

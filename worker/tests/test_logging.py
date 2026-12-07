@@ -77,6 +77,10 @@ async def test_cycle_generates_trace_id() -> None:
         patch("worker.cycle.get_default_buffer", return_value=mock_buf),
         patch("worker.cycle.check_pre_trade_gate", return_value=(None, {})),
         patch("worker.cycle.classify_regime", new=AsyncMock(return_value=sample_regime)),
+        patch(
+            "worker.cycle.check_mtf_alignment",
+            new=AsyncMock(return_value=([sample_regime], {})),
+        ),
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
     ):

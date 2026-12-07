@@ -56,7 +56,7 @@ INSERT INTO regime_snapshots (
     config_version,
     ts_utc
 )
-VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 """
 
 logger = get_logger(__name__)
@@ -187,6 +187,7 @@ async def save_snapshot(
             classification.regime,
             bounded_adx,
             classification.hysteresis_state,
+            classification.upper_tf_regime,
             classification.mtf_aligned,
             cfg.config_version,
             snapshot_ts,

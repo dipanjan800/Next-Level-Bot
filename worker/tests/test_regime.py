@@ -328,6 +328,7 @@ async def test_save_state_and_save_snapshot_inserts_row() -> None:
         atr_ratio=1.1,
         ema200_slope=0.012,
         hysteresis_state="TREND_ACTIVE",
+        upper_tf_regime="TRENDING",
         mtf_aligned=True,
     )
     mock_redis = MagicMock()
@@ -354,8 +355,9 @@ async def test_save_state_and_save_snapshot_inserts_row() -> None:
     assert args[3] == "TRENDING"
     assert args[4] == 28.46
     assert args[5] == "TREND_ACTIVE"
-    assert args[6] is True
-    assert args[7] == "v1"
+    assert args[6] == "TRENDING"
+    assert args[7] is True
+    assert args[8] == "v1"
 
 
 async def test_save_snapshot_db_error_does_not_raise() -> None:

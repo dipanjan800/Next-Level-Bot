@@ -42,6 +42,7 @@ class RegimeClassification:
     atr_ratio: float
     ema200_slope: float
     hysteresis_state: HysteresisState
+    upper_tf_regime: RegimeType | None = None
     mtf_aligned: bool = True
 
 
@@ -64,6 +65,7 @@ def _fail_closed(symbol: str, mode: Mode) -> RegimeClassification:
         atr_ratio=0.0,
         ema200_slope=0.0,
         hysteresis_state="TREND_INACTIVE",
+        upper_tf_regime=None,
         mtf_aligned=True,
     )
 
@@ -158,5 +160,6 @@ async def classify_regime(
         atr_ratio=atr_ratio,
         ema200_slope=slope,
         hysteresis_state=hysteresis_state,
+        upper_tf_regime=None,
         mtf_aligned=True,
     )

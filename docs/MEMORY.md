@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 6 — IN PROGRESS
-- Active Task: Pending Task 6.2 (MTF Conflict Resolver)
-- Last Completed Task: Task 6.1 (Regime Classifier + Hysteresis)
-- Last Updated (UTC): 2026-12-07T03:54Z
+- Active Task: Pending Task 6.3 (Strategy Interface ABC + Registry)
+- Last Completed Task: Task 6.2 (MTF Conflict Resolver)
+- Last Updated (UTC): 2026-12-07T04:32Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 6.2 Multi-Timeframe Conflict Resolver
+- Task 6.2: Conservative MTF resolver in `worker/strategy/mtf_resolver.py` enforcing 1h precedence for scalping (`5m`) and intraday (`15m`), with `swing` (`1h`) skipped (`upper_tf_regime=None`, `mtf_aligned=True`). Upper-TF 1h classification is read-only (`min_required=211`, no `save_state` for 1h). Dedicated `_stage_mtf` runs `save_snapshot` with resolved `$6=upper_tf_regime` and `mtf_aligned`, aborting with `MTF_CONFLICT_CANCELLED` only if no aligned tradable symbols remain.
+
 ### 2026-12-07 — Task 6.1 Three-Layer Regime Classifier & Hysteresis
 - Task 6.1: 3-layer regime classifier. Layer 1 ATR (YAML thresholds 1.5/0.8), Layer 2 EMA200 slope (0.005), Layer 3 ADX hysteresis (entry>25, exit<20). RegimeType stays 4 states + direction field. Redis primary + PG fallback with 24h staleness guard. Writes regime_snapshots on each classification (audit + fallback). No 18/22 magic numbers.
 
@@ -185,9 +188,10 @@
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
 - TODO Phase 6 follow-up: unify `_stage_data` with real `CandleBuffer`.
+- TODO Phase 6.3: add `HIGH_VOLATILITY` strategy filter (lower-TF `HIGH_VOLATILITY` is not cancelled by MTF resolver).
 
 ## 6. Next Step
-- Task 6.2 — MTF Conflict Resolver. Wait for `'go'`.
+- Task 6.3 — Strategy Interface (ABC + Registry). Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
