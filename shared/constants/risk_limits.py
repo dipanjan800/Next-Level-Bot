@@ -4,24 +4,42 @@ Enforced by StrategyConfig validator (Task 1.4b) and risk engine (Phase 8).
 Any YAML value exceeding these hard limits is rejected at load time.
 """
 
+from decimal import Decimal
 from typing import Final
 
 __all__ = [
     "KELLY_FRACTION_MAX",
     "RISK_PER_TRADE_PCT_MAX",
+    "RISK_PER_TRADE_PCT_MAX_DECIMAL",
     "LEVERAGE_MAX",
     "PORTFOLIO_DD_MAX",
     "DAILY_LOSS_PCT_MAX",
     "WEEKLY_LOSS_PCT_MAX",
     "LLM_CALLS_PER_DAY_MAX",
     "LLM_CALLS_PER_WEEK_MAX",
+    "DEFAULT_EQUITY_INR",
+    "USDT_INR_RATE",
+    "DEFAULT_STARTUP_SL_PCT",
+    "CORRELATION_THRESHOLD",
+    "CORRELATION_COMBINED_RISK_MAX_PCT",
+    "FUNDING_RATE_ABS_MAX_PCT",
+    "FUNDING_HOLD_HOURS_MIN",
 ]
 
 KELLY_FRACTION_MAX: Final[float] = 0.5
 RISK_PER_TRADE_PCT_MAX: Final[float] = 0.02
+RISK_PER_TRADE_PCT_MAX_DECIMAL: Final[Decimal] = Decimal("0.02")
 LEVERAGE_MAX: Final[float] = 5.0
 PORTFOLIO_DD_MAX: Final[float] = 0.15
 DAILY_LOSS_PCT_MAX: Final[float] = 0.02
 WEEKLY_LOSS_PCT_MAX: Final[float] = 0.05
 LLM_CALLS_PER_DAY_MAX: Final[int] = 30
 LLM_CALLS_PER_WEEK_MAX: Final[int] = 180
+
+DEFAULT_EQUITY_INR: Final[Decimal] = Decimal("10000")
+USDT_INR_RATE: Final[Decimal] = Decimal("85")
+DEFAULT_STARTUP_SL_PCT: Final[Decimal] = Decimal("0.02")
+CORRELATION_THRESHOLD: Final[float] = 0.7
+CORRELATION_COMBINED_RISK_MAX_PCT: Final[Decimal] = Decimal("0.03")
+FUNDING_RATE_ABS_MAX_PCT: Final[Decimal] = Decimal("0.0005")
+FUNDING_HOLD_HOURS_MIN: Final[Decimal] = Decimal("4.0")

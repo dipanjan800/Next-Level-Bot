@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 7 — COMPLETE
-- Active Task: Pending Phase 8 Task 8.1 (Risk Engine)
-- Last Completed Task: Task 7.2 (SwingStrategy + structure_signals DB)
-- Last Updated (UTC): 2026-12-07T07:53Z
+- Current Phase: Phase 8 — IN PROGRESS
+- Active Task: Pending Task 8.1b (Correlation + Funding)
+- Last Completed Task: Task 8.1a (Products + Lot + Mode-conflict eligibility)
+- Last Updated (UTC): 2026-12-07T08:16Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 8.1a Startup /v2/products, Lot Size & Mode-Conflict Eligibility
+- Task 8.1a: Startup `/products` fetch, PAXG-only validation (BTC/ETH checked per-cycle), `ProductInfo` with Delta's `contract_value` + `min_trade_size` fields. `LOT_TOO_LARGE` via `lot_notional_inr = min_trade_size * contract_value * entry_price_usd * USDT_INR_RATE`. `MODE_CONFLICT_BLOCKED` blocks same-symbol different-mode. `EligibleSignal` Pydantic model (internal, no Zod).
+
 ### 2026-12-07 — Task 7.2 SwingStrategy & structure_signals DB Persistence — PHASE 7 COMPLETE
 - Task 7.2: First actual strategy (`SwingStrategy`). Confidence = `confluence_score`. `NONE` reason = `REGIME_NO_TRADE` (mismatch) or `STRUCTURE_NO_CONFLUENCE` (structure missing). Unregistered modes return `[]` gracefully. `save_structure_snapshot` fail-soft. PHASE 7 COMPLETE.
 
@@ -193,15 +196,17 @@
 - `config/macro_calendar.json` must be updated monthly (manual operational cadence TBD).
 - Known limitation: `_stage_data` uses synthetic candle. Both paths pass in production because warmup fills buffer.
 - `regime_snapshots` will grow ~180k rows/month; add retention policy in v2 if needed.
+- BTC may pass eligibility if ATR-based SL% is small (~1.8%). PRD's 'BTC disabled' was based on 5% SL assumption. Per-cycle check is authoritative.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
 - TODO Phase 6 follow-up: unify `_stage_data` with real `CandleBuffer`.
 - RESOLVED Phase 6.3: `HIGH_VOLATILITY` filtered in `evaluate_with_guards()`, returns `StrategySignal(NONE, REGIME_NO_TRADE)`.
 - `polars 2.2.0` pinned by `pyvsmc 0.3.7`. Monitor for `pyvsmc` releases requiring newer `polars`.
+- `USDT_INR_RATE=85` hardcoded in `risk_limits.py`. Update manually if rate moves beyond ±3%. v2: fetch from Delta `/wallet` or external FX API.
 
 ## 6. Next Step
-- Phase 8 Task 8.1 — Risk Engine (Kelly, DD, correlation, kill-switch). HIGH RISK. Wait for `'go'`.
+- Task 8.1b — Correlation + Funding. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

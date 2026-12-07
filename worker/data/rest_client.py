@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import os
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 
@@ -44,6 +45,8 @@ RETRY_BACKOFF_MULTIPLIER = 2.0
 HTTP_TOO_MANY_REQUESTS = 429
 
 _CANDLES_PATH = "/v2/history/candles"
+_PRODUCTS_PATH = "/v2/products"
+_PRODUCTS_SCOPE = "products"
 
 logger = get_logger(__name__)
 
@@ -98,32 +101,27 @@ class DeltaRestClient:
         if self._owns_client:
             await self._client.aclose()
 
-    async def fetch_candles(
+    async def _get_json(
         self,
-        symbol: str,
-        timeframe: str,
-        start_ts: int,
-        end_ts: int,
-    ) -> list[Candle]:
-        """Fetch historical candles for [start_ts, end_ts] sorted oldest-first."""
-        url = f"{self.base_url}{_CANDLES_PATH}"
-        params: dict[str, str | int] = {
-            "resolution": timeframe,
-            "symbol": symbol,
-            "start": start_ts,
-            "end": end_ts,
-        }
+        path: str,
+        *,
+        params: dict[str, str | int] | None = None,
+        scope: str = _PRODUCTS_SCOPE,
+        timeframe: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Issue rate-limited GET request with 429 retry and payload validation."""
+        url = f"{self.base_url}{path}"
         headers = {"Accept": "application/json"}
-
         response: httpx.Response | None = None
+
         for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
             if self.rate_limiter is not None and not await self.rate_limiter.acquire(
                 weight=1,
-                scope=symbol,
+                scope=scope,
             ):
                 logger.warning(
                     "rest_rate_limit_exceeded",
-                    symbol=symbol,
+                    symbol=scope,
                     timeframe=timeframe,
                 )
                 raise RateLimitExceeded("Delta rate limit exceeded")
@@ -134,7 +132,7 @@ class DeltaRestClient:
                 delay = _compute_retry_delay(response, attempt)
                 logger.warning(
                     "rest_rate_limited",
-                    symbol=symbol,
+                    symbol=scope,
                     timeframe=timeframe,
                     attempt=attempt + 1,
                     retry_after_sec=delay,
@@ -145,11 +143,35 @@ class DeltaRestClient:
             break
 
         if response is None:
-            return []
+            return None
 
         payload = response.json()
         if not isinstance(payload, dict) or payload.get("success") is False:
-            raise ValueError(f"Delta REST error for {symbol} {timeframe}")
+            raise ValueError(f"Delta REST error for {path} scope={scope}")
+        return payload
+
+    async def fetch_candles(
+        self,
+        symbol: str,
+        timeframe: str,
+        start_ts: int,
+        end_ts: int,
+    ) -> list[Candle]:
+        """Fetch historical candles for [start_ts, end_ts] sorted oldest-first."""
+        params: dict[str, str | int] = {
+            "resolution": timeframe,
+            "symbol": symbol,
+            "start": start_ts,
+            "end": end_ts,
+        }
+        payload = await self._get_json(
+            _CANDLES_PATH,
+            params=params,
+            scope=symbol,
+            timeframe=timeframe,
+        )
+        if payload is None:
+            return []
 
         raw_rows = payload.get("result")
         if not isinstance(raw_rows, list):
@@ -177,3 +199,14 @@ class DeltaRestClient:
 
         candles.sort(key=lambda candle: candle.ts_utc)
         return candles
+
+    async def fetch_products(self) -> list[dict[str, Any]]:
+        """Fetch public Delta Exchange India contract specifications from /v2/products."""
+        payload = await self._get_json(_PRODUCTS_PATH, scope=_PRODUCTS_SCOPE)
+        if payload is None:
+            return []
+
+        raw_rows = payload.get("result")
+        if not isinstance(raw_rows, list):
+            return []
+        return [item for item in raw_rows if isinstance(item, dict)]

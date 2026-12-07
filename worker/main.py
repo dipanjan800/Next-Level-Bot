@@ -23,6 +23,7 @@ from worker.data.redis_health import RedisHealthMonitor
 from worker.data.rest_client import DeltaRestClient
 from worker.data.warmup import warmup_buffer
 from worker.db import close_pool
+from worker.risk.startup_products import init_startup_products
 from worker.scheduler import create_scheduler, register_mode_job
 from worker.startup import perform_startup_checks
 
@@ -79,6 +80,7 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
         await perform_startup_checks()
         await init_redis()
         rest_client = DeltaRestClient(rate_limiter=DeltaRateLimiter(get_redis()))
+        await init_startup_products(rest_client)
         buffer = get_default_buffer()
         await warmup_buffer(rest_client, buffer, DEFAULT_SYMBOLS, DEFAULT_TIMEFRAMES)
         scheduler = create_scheduler()
