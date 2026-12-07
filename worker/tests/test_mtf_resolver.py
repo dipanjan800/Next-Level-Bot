@@ -15,6 +15,7 @@ from worker.data.candle_buffer import CandleBuffer
 from worker.gates.indicators import MIN_CANDLES_FOR_REGIME
 from worker.strategy.mtf_resolver import check_mtf_alignment, is_mtf_aligned
 from worker.strategy.regime import RegimeClassification, RegimeDirection
+from worker.tests.conftest import make_long_structure
 
 
 def _make_classification(
@@ -249,6 +250,7 @@ async def test_cycle_aborts_on_all_symbols_mtf_conflict() -> None:
         patch("worker.strategy.mtf_resolver.classify_regime", new=AsyncMock(return_value=upper)),
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)) as mock_snap,
+        patch("worker.cycle.detect_structure", return_value=make_long_structure()),
     ):
         await run_cycle("scalping")
 
@@ -297,6 +299,7 @@ async def test_cycle_proceeds_if_some_symbols_aligned() -> None:
         ),
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)) as mock_snap,
+        patch("worker.cycle.detect_structure", return_value=make_long_structure()),
     ):
         await run_cycle("scalping")
 

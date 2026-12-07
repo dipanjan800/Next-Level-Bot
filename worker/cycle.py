@@ -15,6 +15,7 @@ from shared.logging_config import get_logger
 from shared.schemas.aliases import Mode
 from shared.schemas.candle import Candle
 from shared.schemas.config_loader import load_strategy_config
+from shared.schemas.structure import StructureState
 from worker.data.candle_buffer import get_default_buffer
 from worker.data.delta_ws import DEFAULT_SYMBOLS
 from worker.db import fetch_one
@@ -26,6 +27,7 @@ from worker.gates.pre_trade import GateBlockedError, check_pre_trade_gate
 from worker.strategy.mtf_resolver import MTFConflictError, check_mtf_alignment
 from worker.strategy.regime import RegimeClassification, RegimeNoTradeError, classify_regime
 from worker.strategy.regime_state import save_snapshot, save_state
+from worker.strategy.structure import StructureNoConfluenceError, detect_structure
 
 __all__ = ["SYSTEM_STATE_SINGLETON_ID", "run_cycle"]
 
@@ -212,9 +214,43 @@ async def _stage_mtf(
     return aligned
 
 
-async def _stage_structure(mode: Mode) -> None:
-    """Placeholder for Phase 7 pyvsmc sweep and order-block confluence."""
-    logger.info("cycle_stage", stage="structure", mode=mode)
+async def _stage_structure(
+    mode: Mode,
+    aligned_classifications: list[RegimeClassification] | None = None,
+) -> list[StructureState]:
+    """Detect sweep + unmitigated OB confluence per MTF-aligned symbol."""
+    cfg = load_strategy_config(mode)
+    buffer = get_default_buffer()
+    target_symbols = (
+        [item.symbol for item in aligned_classifications]
+        if aligned_classifications is not None
+        else list(DEFAULT_SYMBOLS)
+    )
+    passed_structures: list[StructureState] = []
+    no_confluence: list[str] = []
+
+    for symbol in target_symbols:
+        candles = buffer.get_candles(
+            symbol,
+            cfg.timeframe,
+            min_required=MIN_CANDLES_FOR_INDICATORS,
+        )
+        structure = detect_structure(symbol, mode, candles or [], cfg.structure)
+        if structure.signal == "NONE":
+            no_confluence.append(symbol)
+        else:
+            passed_structures.append(structure)
+
+    logger.info(
+        "cycle_stage",
+        stage="structure",
+        mode=mode,
+        with_symbols=[item.symbol for item in passed_structures],
+        no_confluence=no_confluence,
+    )
+    if not passed_structures:
+        raise StructureNoConfluenceError(no_confluence)
+    return passed_structures
 
 
 async def _stage_risk(mode: Mode) -> None:
@@ -263,8 +299,8 @@ async def run_cycle(mode: Mode) -> None:
         await _stage_data(mode)
         passed_symbols = await _stage_gate(mode)
         classifications = await _stage_regime(mode, passed_symbols)
-        await _stage_mtf(mode, classifications)
-        await _stage_structure(mode)
+        aligned = await _stage_mtf(mode, classifications)
+        await _stage_structure(mode, aligned)
         await _stage_risk(mode)
         await _stage_advisory(mode)
         await _stage_execution(mode)
@@ -293,6 +329,15 @@ async def run_cycle(mode: Mode) -> None:
             outcome="ABORT",
             reason_code=exc.reason_code.value,
             conflicts=exc.conflicts,
+        )
+        return
+    except StructureNoConfluenceError as exc:
+        logger.warning(
+            "cycle_aborted",
+            mode=mode,
+            outcome="ABORT",
+            reason_code=exc.reason_code.value,
+            symbols=exc.symbols,
         )
         return
     except MacroBlackoutError as exc:

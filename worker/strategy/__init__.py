@@ -9,6 +9,7 @@ from worker.strategy.registry import (
     list_registered_modes,
     register,
 )
+from worker.strategy.structure import StructureNoConfluenceError, detect_structure
 
 __all__ = [
     "STRATEGY_REGISTRY",
@@ -16,8 +17,10 @@ __all__ = [
     "RegimeClassification",
     "RegimeNoTradeError",
     "Strategy",
+    "StructureNoConfluenceError",
     "check_mtf_alignment",
     "classify_regime",
+    "detect_structure",
     "evaluate_with_guards",
     "get_strategy",
     "list_registered_modes",

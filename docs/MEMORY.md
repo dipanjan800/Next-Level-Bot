@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 6 — COMPLETE
-- Active Task: Pending Phase 7 Task 7.1 (Structure Layer — pyvsmc)
-- Last Completed Task: Task 6.3 (Strategy Interface)
-- Last Updated (UTC): 2026-12-07T06:48Z
+- Current Phase: Phase 7 — IN PROGRESS
+- Active Task: Pending Task 7.2 (SwingStrategy + structure_signals DB)
+- Last Completed Task: Task 7.1 (pyvsmc structure detection)
+- Last Updated (UTC): 2026-12-07T07:21Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 7.1 pyvsmc Liquidity Sweep & Unmitigated OB Detection
+- Task 7.1: `pyvsmc` structure detection. Sweep recency = last 5 bars (`SWEEP_RECENCY_BARS = 5`) with close re-invalidation guard. Doji guard (`ob_low < ob_high`) enforced before OB selection. Confluence scoring `0.40`/`0.40`/`0.20`. Benchmark: `2.27–2.99 ms` for 300 bars. No Redis cache needed (fast enough). `structure_signals` DB write deferred to Task 7.2.
+
 ### 2026-12-07 — Task 6.3 Strategy Interface (ABC + Registry) — PHASE 6 COMPLETE
 - Task 6.3: Strategy ABC with `@classmethod` `mode()`, config validation in `__init__`, `evaluate_with_guards` wrapper applies `HIGH_VOLATILITY`/`NO_TRADE_ZONE` filter (returns `REGIME_NO_TRADE`). `register()` rejects non-subclass/abstract/duplicate/invalid-mode. PHASE 6 COMPLETE (regime + MTF + strategy contract).
 
@@ -194,7 +197,7 @@
 - RESOLVED Phase 6.3: `HIGH_VOLATILITY` filtered in `evaluate_with_guards()`, returns `StrategySignal(NONE, REGIME_NO_TRADE)`.
 
 ## 6. Next Step
-- Phase 7 Task 7.1 — `pyvsmc` structure detection (sweep + OB). Wait for `'go'`.
+- Task 7.2 — `SwingStrategy` + `structure_signals` DB persistence. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

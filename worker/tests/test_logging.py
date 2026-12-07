@@ -13,6 +13,7 @@ import structlog
 from shared.logging_config import LOG_FORMAT_ENV_VAR, REDACTED_VALUE, configure_logging, get_logger
 from worker.main import make_cycle_fn
 from worker.strategy.regime import RegimeClassification
+from worker.tests.conftest import make_long_structure
 
 
 def test_configure_logging_json(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -83,6 +84,10 @@ async def test_cycle_generates_trace_id() -> None:
         ),
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
+        patch(
+            "worker.cycle.detect_structure",
+            return_value=make_long_structure(mode="intraday"),
+        ),
     ):
         await cycle_fn()
         await cycle_fn()

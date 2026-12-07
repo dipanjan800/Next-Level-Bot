@@ -15,6 +15,7 @@ from shared.logging_config import configure_logging
 from worker.cycle import run_cycle
 from worker.main import make_cycle_fn
 from worker.strategy.regime import RegimeClassification
+from worker.tests.conftest import make_long_structure
 
 
 def _parse_json_logs(buf: io.StringIO) -> list[dict[str, object]]:
@@ -54,6 +55,9 @@ def _gate_pass_context() -> Iterator[None]:
         )
         stack.enter_context(patch("worker.cycle.save_state", new=AsyncMock(return_value=None)))
         stack.enter_context(patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)))
+        stack.enter_context(
+            patch("worker.cycle.detect_structure", return_value=make_long_structure())
+        )
         yield
 
 

@@ -23,6 +23,7 @@ from worker.gates.gate_cache import (
 )
 from worker.gates.pre_trade import check_pre_trade_gate
 from worker.strategy.regime import RegimeClassification
+from worker.tests.conftest import make_long_structure
 
 
 def _gate_cfg() -> GateConfig:
@@ -178,6 +179,7 @@ async def test_gate_uses_redis_cache_on_repeat_call() -> None:
         ),
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.detect_structure", return_value=make_long_structure()),
     ):
         await run_cycle("scalping")
 
@@ -302,6 +304,7 @@ async def test_cycle_proceeds_if_any_symbol_passes() -> None:
         ),
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.detect_structure", return_value=make_long_structure()),
     ):
         await run_cycle("scalping")
 

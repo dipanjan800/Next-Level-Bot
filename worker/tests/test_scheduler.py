@@ -20,6 +20,7 @@ from worker.scheduler import (
     register_mode_job,
 )
 from worker.strategy.regime import RegimeClassification
+from worker.tests.conftest import make_long_structure
 
 
 async def _noop_cycle() -> None:
@@ -121,6 +122,7 @@ async def test_make_cycle_fn_logs_and_returns_none() -> None:
         ),
         patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.detect_structure", return_value=make_long_structure()),
     ):
         awaitable = cycle_fn()
         assert inspect.isawaitable(awaitable)
