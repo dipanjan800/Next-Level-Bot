@@ -63,6 +63,7 @@ def test_all_three_configs_load() -> None:
     assert all(isinstance(c, StrategyConfig) for c in configs)
     assert all(c.regime.atr_high_vol_threshold == 1.5 for c in configs)
     assert all(c.regime.atr_compressed_threshold == 0.8 for c in configs)
+    assert [c.risk.expected_hold_hours for c in configs] == [0.5, 2.0, 24.0]
 
 
 def test_config_is_frozen() -> None:

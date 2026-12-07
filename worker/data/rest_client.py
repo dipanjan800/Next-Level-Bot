@@ -10,10 +10,12 @@ from __future__ import annotations
 import asyncio
 import os
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import httpx
 
+from shared.constants.risk_limits import FUNDING_RATE_SANITY_MAX
 from shared.logging_config import get_logger
 from shared.redis_client import DeltaRateLimiter
 from shared.schemas.candle import Candle
@@ -46,7 +48,9 @@ HTTP_TOO_MANY_REQUESTS = 429
 
 _CANDLES_PATH = "/v2/history/candles"
 _PRODUCTS_PATH = "/v2/products"
+_TICKERS_PATH_PREFIX = "/v2/tickers"
 _PRODUCTS_SCOPE = "products"
+_PERCENT_TO_FRACTION_DIVISOR = Decimal("100")
 
 logger = get_logger(__name__)
 
@@ -210,3 +214,30 @@ class DeltaRestClient:
         if not isinstance(raw_rows, list):
             return []
         return [item for item in raw_rows if isinstance(item, dict)]
+
+    async def fetch_funding_rate(self, symbol: str) -> Decimal:
+        """Fetch current 8h perpetual funding rate as a decimal fraction.
+
+        Delta returns funding_rate in percentage points; this method returns decimal fraction.
+        """
+        payload = await self._get_json(f"{_TICKERS_PATH_PREFIX}/{symbol}", scope=symbol)
+        if payload is None:
+            raise ValueError(f"Empty ticker response for {symbol}")
+
+        result = payload.get("result")
+        if not isinstance(result, dict):
+            raise ValueError(f"funding_rate missing for {symbol}")
+
+        raw = result.get("funding_rate")
+        if raw is None:
+            raise ValueError(f"funding_rate missing for {symbol}")
+
+        try:
+            rate = Decimal(str(raw)) / _PERCENT_TO_FRACTION_DIVISOR
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError(f"Invalid funding_rate={raw!r} for {symbol}") from exc
+
+        if not rate.is_finite() or abs(rate) > FUNDING_RATE_SANITY_MAX:
+            raise ValueError(f"Sanity check failed: rate={rate} exceeds 1%, likely units bug")
+
+        return rate

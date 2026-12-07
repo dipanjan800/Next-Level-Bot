@@ -23,11 +23,18 @@ __all__ = [
     "CORRELATION_THRESHOLD",
     "CORRELATION_COMBINED_RISK_MAX_PCT",
     "FUNDING_RATE_ABS_MAX_PCT",
+    "FUNDING_RATE_SANITY_MAX",
     "FUNDING_HOLD_HOURS_MIN",
 ]
 
 KELLY_FRACTION_MAX: Final[float] = 0.5
+# NOTE: "_PCT" suffix is LEGACY naming. All _PCT values are DECIMAL FRACTIONS
+# (0.0005 = 0.05%), NOT percentage points. Delta /v2/tickers returns
+# PERCENTAGE POINTS — always divide by 100 before passing here.
 RISK_PER_TRADE_PCT_MAX: Final[float] = 0.02
+# NOTE: "_PCT" suffix is LEGACY naming. All _PCT values are DECIMAL FRACTIONS
+# (0.0005 = 0.05%), NOT percentage points. Delta /v2/tickers returns
+# PERCENTAGE POINTS — always divide by 100 before passing here.
 RISK_PER_TRADE_PCT_MAX_DECIMAL: Final[Decimal] = Decimal("0.02")
 LEVERAGE_MAX: Final[float] = 5.0
 PORTFOLIO_DD_MAX: Final[float] = 0.15
@@ -40,6 +47,13 @@ DEFAULT_EQUITY_INR: Final[Decimal] = Decimal("10000")
 USDT_INR_RATE: Final[Decimal] = Decimal("85")
 DEFAULT_STARTUP_SL_PCT: Final[Decimal] = Decimal("0.02")
 CORRELATION_THRESHOLD: Final[float] = 0.7
+# NOTE: "_PCT" suffix is LEGACY naming. All _PCT values are DECIMAL FRACTIONS
+# (0.0005 = 0.05%), NOT percentage points. Delta /v2/tickers returns
+# PERCENTAGE POINTS — always divide by 100 before passing here.
 CORRELATION_COMBINED_RISK_MAX_PCT: Final[Decimal] = Decimal("0.03")
+# NOTE: "_PCT" suffix is LEGACY naming. All _PCT values are DECIMAL FRACTIONS
+# (0.0005 = 0.05%), NOT percentage points. Delta /v2/tickers returns
+# PERCENTAGE POINTS — always divide by 100 before passing here.
 FUNDING_RATE_ABS_MAX_PCT: Final[Decimal] = Decimal("0.0005")
+FUNDING_RATE_SANITY_MAX: Final[Decimal] = Decimal("0.01")
 FUNDING_HOLD_HOURS_MIN: Final[Decimal] = Decimal("4.0")

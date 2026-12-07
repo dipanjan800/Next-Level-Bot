@@ -29,6 +29,7 @@ regime:
 risk:
   atr_sl_multiplier: 1.2
   atr_tp_multiplier: 2.4
+  expected_hold_hours: 0.5
   kelly_fraction: 0.5
   leverage_max: 5
   risk_per_trade_pct: 0.015

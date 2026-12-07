@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 8 — IN PROGRESS
-- Active Task: Pending Task 8.1b (Correlation + Funding)
-- Last Completed Task: Task 8.1a (Products + Lot + Mode-conflict eligibility)
-- Last Updated (UTC): 2026-12-07T08:16Z
+- Active Task: Pending Task 8.1b-ii (Correlation + pipeline wiring)
+- Last Completed Task: Task 8.1b-i (Funding check)
+- Last Updated (UTC): 2026-12-07T08:43Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 8.1b-i 8h Funding Rate Guard & Percent-to-Fraction Normalization
+- Task 8.1b-i: Funding check adjusts TP by `abs(funding_rate) * periods`. CRITICAL: Delta returns `funding_rate` as PERCENTAGE POINTS (`0.05` = `0.05%`); we divide by `100` to get decimal fraction (`0.0005`). Sanity validator rejects `|rate| > 1%`. `_PCT` constants documented as fractions. Direction-agnostic `abs()` — favorable funding not reduced in v1.
+
 ### 2026-12-07 — Task 8.1a Startup /v2/products, Lot Size & Mode-Conflict Eligibility
 - Task 8.1a: Startup `/products` fetch, PAXG-only validation (BTC/ETH checked per-cycle), `ProductInfo` with Delta's `contract_value` + `min_trade_size` fields. `LOT_TOO_LARGE` via `lot_notional_inr = min_trade_size * contract_value * entry_price_usd * USDT_INR_RATE`. `MODE_CONFLICT_BLOCKED` blocks same-symbol different-mode. `EligibleSignal` Pydantic model (internal, no Zod).
 
@@ -197,6 +200,7 @@
 - Known limitation: `_stage_data` uses synthetic candle. Both paths pass in production because warmup fills buffer.
 - `regime_snapshots` will grow ~180k rows/month; add retention policy in v2 if needed.
 - BTC may pass eligibility if ATR-based SL% is small (~1.8%). PRD's 'BTC disabled' was based on 5% SL assumption. Per-cycle check is authoritative.
+- `expected_hold_hours=24` for swing over-estimates funding cost by 1.5–3x (actual holds average 8–12h). Add empirical tracking post-dry-run to tune.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -204,9 +208,10 @@
 - RESOLVED Phase 6.3: `HIGH_VOLATILITY` filtered in `evaluate_with_guards()`, returns `StrategySignal(NONE, REGIME_NO_TRADE)`.
 - `polars 2.2.0` pinned by `pyvsmc 0.3.7`. Monitor for `pyvsmc` releases requiring newer `polars`.
 - `USDT_INR_RATE=85` hardcoded in `risk_limits.py`. Update manually if rate moves beyond ±3%. v2: fetch from Delta `/wallet` or external FX API.
+- Funding TP adjustment is direction-agnostic (`abs()`). Favorable funding (negative for long, positive for short) does NOT reduce TP in v1; direction-aware deferred to v2 (`FUNDING_COST_REJECTED` unused in v1).
 
 ## 6. Next Step
-- Task 8.1b — Correlation + Funding. Wait for `'go'`.
+- Task 8.1b-ii — Correlation guard + `_stage_eligibility` wiring. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

@@ -78,6 +78,7 @@ class RiskConfig(BaseModel):
     risk_per_trade_pct: float = Field(gt=0, le=RISK_PER_TRADE_PCT_MAX)
     atr_sl_multiplier: float = Field(gt=0, le=10)
     atr_tp_multiplier: float = Field(gt=0, le=20)
+    expected_hold_hours: float = Field(gt=0)
     leverage_max: float = Field(gt=0, le=LEVERAGE_MAX)
 
     @model_validator(mode="after")
