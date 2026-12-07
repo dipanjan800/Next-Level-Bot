@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 8 — IN PROGRESS
-- Active Task: Pending Task 8.1b-ii (Correlation + pipeline wiring)
-- Last Completed Task: Task 8.1b-i (Funding check)
-- Last Updated (UTC): 2026-12-07T08:43Z
+- Active Task: Pending Task 8.2 (Position sizer)
+- Last Completed Task: Task 8.1b-ii (Correlation + pipeline wiring)
+- Last Updated (UTC): 2026-12-07T09:05Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 8.1b-ii Correlation Guard & _stage_eligibility Wiring
+- Task 8.1b-ii: Daily log returns (31 candles → 30 returns), Pearson corr from `numpy`, Redis 1h cache (`corr:30d:{sorted_a}:{sorted_b}`). Combined risk uses `Decimal` (avoids `0.01+0.02` float drift). Strict `>` boundaries (`corr > 0.7`, `combined > 0.03`). `current_positions` dormant until Phase 10. `_stage_strategy` now returns `(symbol, signal)` pairs. PHASE 8 (2/3) — eligibility layer complete.
+
 ### 2026-12-07 — Task 8.1b-i 8h Funding Rate Guard & Percent-to-Fraction Normalization
 - Task 8.1b-i: Funding check adjusts TP by `abs(funding_rate) * periods`. CRITICAL: Delta returns `funding_rate` as PERCENTAGE POINTS (`0.05` = `0.05%`); we divide by `100` to get decimal fraction (`0.0005`). Sanity validator rejects `|rate| > 1%`. `_PCT` constants documented as fractions. Direction-agnostic `abs()` — favorable funding not reduced in v1.
 
@@ -211,7 +214,7 @@
 - Funding TP adjustment is direction-agnostic (`abs()`). Favorable funding (negative for long, positive for short) does NOT reduce TP in v1; direction-aware deferred to v2 (`FUNDING_COST_REJECTED` unused in v1).
 
 ## 6. Next Step
-- Task 8.1b-ii — Correlation guard + `_stage_eligibility` wiring. Wait for `'go'`.
+- Task 8.2 — Position sizer (Kelly + ATR). HIGH RISK. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

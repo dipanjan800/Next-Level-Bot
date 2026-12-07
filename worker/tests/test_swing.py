@@ -293,6 +293,7 @@ async def test_cycle_produces_signal_when_all_aligned() -> None:
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
         patch("worker.cycle.detect_structure", side_effect=[none_btc, structure, none_paxg]),
         patch("worker.cycle.save_structure_snapshot", new=AsyncMock(return_value=None)) as mock_ss,
+        patch("worker.cycle.get_default_rest_client", return_value=None),
     ):
         await run_cycle("swing")
 

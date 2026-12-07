@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from pydantic import ValidationError
@@ -12,19 +13,25 @@ from pydantic import ValidationError
 from shared.constants.reason_codes import ReasonCode
 from shared.constants.risk_limits import USDT_INR_RATE
 from shared.schemas.aliases import Mode
+from shared.schemas.candle import Candle
 from shared.schemas.strategy_signal import StrategySignal
+from worker.cycle import _stage_eligibility
+from worker.data.candle_buffer import CandleBuffer
+from worker.data.rest_client import DeltaRestClient
 from worker.risk.eligibility import check_instrument_eligibility
 from worker.risk.models import ProductInfo
-from worker.risk.startup_products import DISABLED_SYMBOLS
+from worker.risk.startup_products import DISABLED_SYMBOLS, PRODUCT_REGISTRY
 
 
 @pytest.fixture(autouse=True)
 def _clean_disabled_symbols() -> Iterator[None]:
-    """Ensure DISABLED_SYMBOLS starts and ends empty per test."""
+    """Ensure DISABLED_SYMBOLS and PRODUCT_REGISTRY start and end clean per test."""
+    PRODUCT_REGISTRY.clear()
     DISABLED_SYMBOLS.clear()
     try:
         yield
     finally:
+        PRODUCT_REGISTRY.clear()
         DISABLED_SYMBOLS.clear()
 
 
@@ -231,3 +238,45 @@ def test_disabled_symbol_skips_lot_check() -> None:
     assert result.reason_code == ReasonCode.PAXG_DISABLED_AT_STARTUP
     assert result.lot_notional_inr == Decimal("0")
     assert result.sl_amount_inr == Decimal("0")
+
+
+async def test_stage_eligibility_combines_lot_funding_and_correlation() -> None:
+    """_stage_eligibility chains lot, funding TP uplift, and correlation cap checks."""
+    eth_product = _product("ETHUSD", contract_value="0.01", min_trade_size=1)
+    PRODUCT_REGISTRY["ETHUSD"] = eth_product
+    candle = Candle(
+        symbol="ETHUSD",
+        timeframe="1h",
+        ts_utc=datetime(2026, 12, 7, 0, 0, tzinfo=UTC),
+        open=2990.0,
+        high=3010.0,
+        low=2980.0,
+        close=3000.0,
+        volume=100.0,
+    )
+    mock_buf = MagicMock(spec=CandleBuffer)
+    mock_buf.get_candles = MagicMock(return_value=[candle])
+    mock_rest = MagicMock(spec=DeltaRestClient)
+    mock_rest.fetch_funding_rate = AsyncMock(return_value=Decimal("0.001"))
+
+    sig_pairs = [("ETHUSD", _signal("swing"))]
+    with (
+        patch("worker.cycle.get_default_buffer", return_value=mock_buf),
+        patch("worker.cycle.get_default_rest_client", return_value=mock_rest),
+        patch(
+            "worker.cycle.compute_correlations",
+            new=AsyncMock(return_value={"ETHUSD": {"BTCUSD": 0.85}}),
+        ),
+    ):
+        passed = await _stage_eligibility("swing", sig_pairs, current_positions=[])
+        blocked = await _stage_eligibility(
+            "swing",
+            sig_pairs,
+            current_positions=[{"symbol": "BTCUSD", "mode": "swing"}],
+        )
+
+    assert len(passed) == 1
+    assert passed[0].funding_adjusted is True
+    assert passed[0].adjusted_tp_pct == Decimal("0.043")
+    assert passed[0].correlation_risk_pct == Decimal("0.015")
+    assert blocked == []

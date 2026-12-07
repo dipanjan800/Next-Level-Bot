@@ -40,6 +40,8 @@ class EligibleSignal(BaseModel):
     funding_cost_inr: Decimal | None = None
     adjusted_tp_pct: Decimal | None = None
     funding_adjusted: bool = False
+    correlation_risk_pct: Decimal | None = None
+    correlation_detail: str | None = None
 
     @field_validator("funding_rate_8h")
     @classmethod

@@ -20,7 +20,7 @@ from worker.cycle import run_cycle
 from worker.data.candle_buffer import get_default_buffer
 from worker.data.delta_ws import DEFAULT_SYMBOLS, DEFAULT_TIMEFRAMES, DeltaWebSocketClient
 from worker.data.redis_health import RedisHealthMonitor
-from worker.data.rest_client import DeltaRestClient
+from worker.data.rest_client import DeltaRestClient, set_default_rest_client
 from worker.data.warmup import warmup_buffer
 from worker.db import close_pool
 from worker.risk.startup_products import init_startup_products
@@ -80,6 +80,7 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
         await perform_startup_checks()
         await init_redis()
         rest_client = DeltaRestClient(rate_limiter=DeltaRateLimiter(get_redis()))
+        set_default_rest_client(rest_client)
         await init_startup_products(rest_client)
         buffer = get_default_buffer()
         await warmup_buffer(rest_client, buffer, DEFAULT_SYMBOLS, DEFAULT_TIMEFRAMES)

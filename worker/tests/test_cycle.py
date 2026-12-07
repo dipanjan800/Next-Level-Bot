@@ -6,15 +6,18 @@ import io
 import json
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
+from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import structlog
 
 from shared.constants.reason_codes import ReasonCode
 from shared.logging_config import configure_logging
+from shared.schemas.candle import Candle
 from shared.schemas.strategy_signal import StrategySignal
 from worker.cycle import run_cycle
 from worker.main import make_cycle_fn
+from worker.risk.models import ProductInfo
 from worker.strategy.regime import RegimeClassification
 from worker.tests.conftest import make_long_structure
 
@@ -26,9 +29,20 @@ def _parse_json_logs(buf: io.StringIO) -> list[dict[str, object]]:
 
 @contextmanager
 def _gate_pass_context() -> Iterator[None]:
-    """Patch gate and regime stages to pass without Redis, DB snapshots, or full buffers."""
+    """Patch gate, regime, structure, strategy, and eligibility stages cleanly."""
     mock_buf = MagicMock()
-    mock_buf.get_candles = MagicMock(return_value=[MagicMock()])
+    sample_structure = make_long_structure()
+    sample_candle = Candle(
+        symbol="ETHUSD",
+        timeframe="1h",
+        ts_utc=sample_structure.ts_utc,
+        open=3000.0,
+        high=3010.0,
+        low=2990.0,
+        close=3005.0,
+        volume=100.0,
+    )
+    mock_buf.get_candles = MagicMock(return_value=[sample_candle])
     sample_regime = RegimeClassification(
         symbol="ETHUSD",
         mode="intraday",
@@ -56,9 +70,7 @@ def _gate_pass_context() -> Iterator[None]:
         )
         stack.enter_context(patch("worker.cycle.save_state", new=AsyncMock(return_value=None)))
         stack.enter_context(patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)))
-        stack.enter_context(
-            patch("worker.cycle.detect_structure", return_value=make_long_structure())
-        )
+        stack.enter_context(patch("worker.cycle.detect_structure", return_value=sample_structure))
         stack.enter_context(
             patch("worker.cycle.save_structure_snapshot", new=AsyncMock(return_value=None))
         )
@@ -68,11 +80,26 @@ def _gate_pass_context() -> Iterator[None]:
             reason_code=None,
             strategy_mode="swing",
             config_version="v1",
-            ts_utc=make_long_structure().ts_utc,
+            ts_utc=sample_structure.ts_utc,
         )
         stack.enter_context(patch("worker.cycle.get_strategy", return_value=MagicMock()))
         stack.enter_context(
             patch("worker.cycle.evaluate_with_guards", new=AsyncMock(return_value=sample_signal))
+        )
+        stack.enter_context(patch("worker.cycle.get_default_rest_client", return_value=None))
+        stack.enter_context(
+            patch.dict(
+                "worker.cycle.PRODUCT_REGISTRY",
+                {
+                    "ETHUSD": ProductInfo(
+                        symbol="ETHUSD",
+                        contract_value=Decimal("0.01"),
+                        min_trade_size=1,
+                        tick_size=Decimal("0.1"),
+                        max_leverage=Decimal("50"),
+                    )
+                },
+            )
         )
         yield
 
@@ -138,6 +165,7 @@ async def test_cycle_proceeds_if_not_halted() -> None:
         "mtf",
         "structure",
         "strategy",
+        "eligibility",
         "risk",
         "advisory",
         "execution",
@@ -203,7 +231,7 @@ async def test_cycle_logs_trace_id() -> None:
         structlog.contextvars.clear_contextvars()
 
     logs = _parse_json_logs(buf)
-    assert len(logs) == 12
+    assert len(logs) == 13
     assert all(entry.get("trace_id") == "trace_abc_123" for entry in logs)
 
 

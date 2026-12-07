@@ -8,10 +8,17 @@ APScheduler worker survives to the next cycle.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+import redis.asyncio as aioredis
 
 from shared.constants.reason_codes import ReasonCode
+from shared.constants.risk_limits import DEFAULT_STARTUP_SL_PCT
 from shared.logging_config import get_logger
+from shared.redis_client import get_redis
 from shared.schemas.aliases import Mode
 from shared.schemas.candle import Candle
 from shared.schemas.config_loader import load_strategy_config
@@ -19,12 +26,18 @@ from shared.schemas.strategy_signal import StrategySignal
 from shared.schemas.structure import StructureState
 from worker.data.candle_buffer import get_default_buffer
 from worker.data.delta_ws import DEFAULT_SYMBOLS
+from worker.data.rest_client import get_default_rest_client
 from worker.db import fetch_one
 from worker.gates.data_quality import DataQualityError, check_data_quality
 from worker.gates.gate_cache import compute_gate_cache_ttl, get_cached_gate, set_cached_gate
 from worker.gates.indicators import MIN_CANDLES_FOR_INDICATORS
 from worker.gates.macro_blackout import MacroBlackoutError, find_active_blackout_event
 from worker.gates.pre_trade import GateBlockedError, check_pre_trade_gate
+from worker.risk.correlation import check_correlation_cap, compute_correlations
+from worker.risk.eligibility import check_instrument_eligibility
+from worker.risk.funding import check_funding_rate
+from worker.risk.models import EligibleSignal
+from worker.risk.startup_products import PRODUCT_REGISTRY
 from worker.strategy import evaluate_with_guards, get_strategy
 from worker.strategy.mtf_resolver import MTFConflictError, check_mtf_alignment
 from worker.strategy.regime import RegimeClassification, RegimeNoTradeError, classify_regime
@@ -257,11 +270,19 @@ async def _stage_structure(
     return passed_structures
 
 
+def _safe_get_redis() -> aioredis.Redis | None:
+    """Return initialized Redis client or None cleanly in offline/test contexts."""
+    try:
+        return get_redis()
+    except RuntimeError:
+        return None
+
+
 async def _stage_strategy(
     mode: Mode,
     structures: list[StructureState],
     aligned_classifications: list[RegimeClassification],
-) -> list[StrategySignal]:
+) -> list[tuple[str, StrategySignal]]:
     """Instantiate registered Strategy for mode and evaluate each passing structure."""
     try:
         strategy_cls = get_strategy(mode)
@@ -278,7 +299,7 @@ async def _stage_strategy(
     strategy = strategy_cls(cfg)
     buffer = get_default_buffer()
     regime_by_symbol = {item.symbol: item for item in aligned_classifications}
-    signals: list[StrategySignal] = []
+    signal_pairs: list[tuple[str, StrategySignal]] = []
 
     for structure in structures:
         candles = buffer.get_candles(structure.symbol, cfg.timeframe)
@@ -288,8 +309,9 @@ async def _stage_strategy(
         if regime is None:
             continue
         signal = await evaluate_with_guards(strategy, candles, regime, structure)
-        signals.append(signal)
+        signal_pairs.append((structure.symbol, signal))
 
+    signals = [sig for _, sig in signal_pairs]
     logger.info(
         "cycle_stage",
         stage="strategy",
@@ -299,16 +321,110 @@ async def _stage_strategy(
         short_count=sum(1 for sig in signals if sig.signal == "SHORT"),
         none_count=sum(1 for sig in signals if sig.signal == "NONE"),
     )
-    return signals
+    return signal_pairs
+
+
+async def _stage_eligibility(
+    mode: Mode,
+    signal_pairs: list[tuple[str, StrategySignal]],
+    current_positions: Sequence[dict[str, Any]] | None = None,
+) -> list[EligibleSignal]:
+    """Filter actionable signals through instrument, funding, and correlation guards."""
+    cfg = load_strategy_config(mode)
+    positions = list(current_positions) if current_positions is not None else []
+    buffer = get_default_buffer()
+    rest_client = get_default_rest_client()
+    eligible_signals: list[EligibleSignal] = []
+
+    actionable_pairs = [(sym, sig) for sym, sig in signal_pairs if sig.signal in ("LONG", "SHORT")]
+    correlations: dict[str, dict[str, float]] = {}
+    if actionable_pairs and rest_client is not None:
+        correlations = await compute_correlations(
+            rest_client,
+            redis_client=_safe_get_redis(),
+        )
+
+    for sym, sig in actionable_pairs:
+        product = PRODUCT_REGISTRY.get(sym)
+        if product is None:
+            logger.warning("eligibility_missing_product", symbol=sym, mode=mode)
+            continue
+
+        candles = buffer.get_candles(sym, cfg.timeframe)
+        if not candles:
+            continue
+
+        entry_price_usd = Decimal(str(candles[-1].close))
+        sl_pct = DEFAULT_STARTUP_SL_PCT
+        elig = check_instrument_eligibility(
+            sym,
+            sig,
+            product,
+            entry_price_usd,
+            sl_pct,
+            current_positions=positions,
+        )
+        if elig.reason_code is not None:
+            continue
+
+        funding_rate = (
+            await rest_client.fetch_funding_rate(sym) if rest_client is not None else Decimal("0")
+        )
+        current_tp_pct = (
+            sl_pct
+            * Decimal(str(cfg.risk.atr_tp_multiplier))
+            / Decimal(str(cfg.risk.atr_sl_multiplier))
+        )
+        funding_reason, adjusted_tp, _ = check_funding_rate(
+            sym,
+            funding_rate,
+            Decimal(str(cfg.risk.expected_hold_hours)),
+            current_tp_pct,
+        )
+        funding_adjusted = funding_reason is not None
+
+        corr_reason, combined_risk, corr_detail = check_correlation_cap(
+            sym,
+            positions,
+            correlations,
+            new_signal_risk=Decimal(str(cfg.risk.risk_per_trade_pct)),
+        )
+        if corr_reason is not None:
+            continue
+
+        eligible_signals.append(
+            EligibleSignal(
+                original_signal=sig,
+                product=product,
+                lot_notional_inr=elig.lot_notional_inr,
+                sl_amount_inr=elig.sl_amount_inr,
+                reason_code=None,
+                detail="eligible",
+                funding_rate_8h=funding_rate,
+                adjusted_tp_pct=adjusted_tp if funding_adjusted else None,
+                funding_adjusted=funding_adjusted,
+                correlation_risk_pct=combined_risk,
+                correlation_detail=corr_detail,
+            )
+        )
+
+    logger.info(
+        "cycle_stage",
+        stage="eligibility",
+        mode=mode,
+        eligible_count=len(eligible_signals),
+        rejected_count=len(actionable_pairs) - len(eligible_signals),
+    )
+    return eligible_signals
 
 
 async def _stage_risk(
     mode: Mode,
-    signals: list[StrategySignal] | None = None,
+    eligible_signals: list[EligibleSignal] | None = None,
 ) -> None:
-    """Placeholder for Phase 8 portfolio limits and Kelly risk sizing."""
-    _ = signals
-    logger.info("cycle_stage", stage="risk", mode=mode)
+    """Placeholder for Phase 8.2 portfolio limits and Kelly risk sizing."""
+    count = len(eligible_signals) if eligible_signals is not None else 0
+    logger.info("cycle_stage", stage="risk", mode=mode, eligible_count=count)
 
 
 async def _stage_advisory(mode: Mode) -> None:
@@ -354,8 +470,9 @@ async def run_cycle(mode: Mode) -> None:
         classifications = await _stage_regime(mode, passed_symbols)
         aligned = await _stage_mtf(mode, classifications)
         passed_structures = await _stage_structure(mode, aligned)
-        signals = await _stage_strategy(mode, passed_structures, aligned)
-        await _stage_risk(mode, signals)
+        signal_pairs = await _stage_strategy(mode, passed_structures, aligned)
+        eligible = await _stage_eligibility(mode, signal_pairs, [])
+        await _stage_risk(mode, eligible)
         await _stage_advisory(mode)
         await _stage_execution(mode)
 

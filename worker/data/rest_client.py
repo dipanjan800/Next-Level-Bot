@@ -32,7 +32,9 @@ __all__ = [
     "RETRY_BASE_DELAY_SEC",
     "DeltaRestClient",
     "RateLimitExceeded",
+    "get_default_rest_client",
     "resolve_rest_url",
+    "set_default_rest_client",
     "timeframe_to_seconds",
 ]
 
@@ -52,7 +54,20 @@ _TICKERS_PATH_PREFIX = "/v2/tickers"
 _PRODUCTS_SCOPE = "products"
 _PERCENT_TO_FRACTION_DIVISOR = Decimal("100")
 
+_default_client: DeltaRestClient | None = None
+
 logger = get_logger(__name__)
+
+
+def set_default_rest_client(client: DeltaRestClient | None) -> None:
+    """Register or clear process-wide DeltaRestClient instance for pipeline cycles."""
+    global _default_client
+    _default_client = client
+
+
+def get_default_rest_client() -> DeltaRestClient | None:
+    """Return process-wide DeltaRestClient instance if initialized."""
+    return _default_client
 
 
 def resolve_rest_url(delta_env: str | None = None) -> str:
