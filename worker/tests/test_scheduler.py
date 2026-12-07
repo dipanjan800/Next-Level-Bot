@@ -19,6 +19,7 @@ from worker.scheduler import (
     create_scheduler,
     register_mode_job,
 )
+from worker.strategy.regime import RegimeClassification
 
 
 async def _noop_cycle() -> None:
@@ -96,12 +97,26 @@ async def test_make_cycle_fn_logs_and_returns_none() -> None:
     mock_fetch = AsyncMock(return_value={"trading_halted": False, "halt_reason": None})
     mock_buf = MagicMock()
     mock_buf.get_candles = MagicMock(return_value=[MagicMock()])
+    sample_regime = RegimeClassification(
+        symbol="ETHUSD",
+        mode="scalping",
+        regime="TRENDING",
+        direction="UP",
+        adx_value=30.0,
+        atr_ratio=1.0,
+        ema200_slope=0.01,
+        hysteresis_state="TREND_ACTIVE",
+        mtf_aligned=True,
+    )
     with (
         patch("worker.cycle.fetch_one", new=mock_fetch),
         patch("worker.cycle.get_cached_gate", new=AsyncMock(return_value=None)),
         patch("worker.cycle.set_cached_gate", new=AsyncMock(return_value=None)),
         patch("worker.cycle.get_default_buffer", return_value=mock_buf),
         patch("worker.cycle.check_pre_trade_gate", return_value=(None, {})),
+        patch("worker.cycle.classify_regime", new=AsyncMock(return_value=sample_regime)),
+        patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
     ):
         awaitable = cycle_fn()
         assert inspect.isawaitable(awaitable)

@@ -23,6 +23,8 @@ from worker.gates.gate_cache import compute_gate_cache_ttl, get_cached_gate, set
 from worker.gates.indicators import MIN_CANDLES_FOR_INDICATORS
 from worker.gates.macro_blackout import MacroBlackoutError, find_active_blackout_event
 from worker.gates.pre_trade import GateBlockedError, check_pre_trade_gate
+from worker.strategy.regime import RegimeClassification, RegimeNoTradeError, classify_regime
+from worker.strategy.regime_state import save_snapshot, save_state
 
 __all__ = ["SYSTEM_STATE_SINGLETON_ID", "run_cycle"]
 
@@ -81,7 +83,7 @@ async def _stage_data(mode: Mode) -> None:
     logger.info("cycle_stage", stage="data", mode=mode, status="validated")
 
 
-async def _stage_gate(mode: Mode) -> None:
+async def _stage_gate(mode: Mode) -> list[str]:
     """Evaluate per-symbol deterministic pre-trade gates with Redis caching."""
     cfg = load_strategy_config(mode)
     ttl = compute_gate_cache_ttl(cfg.cycle_seconds)
@@ -134,11 +136,54 @@ async def _stage_gate(mode: Mode) -> None:
     )
     if not passed_symbols:
         raise GateBlockedError()
+    return passed_symbols
 
 
-async def _stage_regime(mode: Mode) -> None:
-    """Placeholder for Phase 6 market regime classification."""
-    logger.info("cycle_stage", stage="regime", mode=mode)
+async def _stage_regime(
+    mode: Mode,
+    passed_symbols: list[str] | None = None,
+) -> list[RegimeClassification]:
+    """Classify market regime per gate-passed symbol, persisting hysteresis & snapshots."""
+    cfg = load_strategy_config(mode)
+    buffer = get_default_buffer()
+    target_symbols = passed_symbols if passed_symbols is not None else list(DEFAULT_SYMBOLS)
+    classifications: list[RegimeClassification] = []
+
+    for symbol in target_symbols:
+        classification = await classify_regime(
+            symbol,
+            cfg.timeframe,
+            cfg,
+            buffer=buffer,
+        )
+        await save_state(
+            symbol,
+            cfg.timeframe,
+            {
+                "regime": classification.regime,
+                "hysteresis_state": classification.hysteresis_state,
+                "adx_value": classification.adx_value,
+            },
+        )
+        await save_snapshot(classification, cfg)
+        classifications.append(classification)
+
+    logger.info(
+        "cycle_stage",
+        stage="regime",
+        mode=mode,
+        classifications={
+            item.symbol: {
+                "regime": item.regime,
+                "direction": item.direction,
+                "hysteresis_state": item.hysteresis_state,
+            }
+            for item in classifications
+        },
+    )
+    if not classifications or all(c.regime == "NO_TRADE_ZONE" for c in classifications):
+        raise RegimeNoTradeError()
+    return classifications
 
 
 async def _stage_structure(mode: Mode) -> None:
@@ -190,8 +235,8 @@ async def run_cycle(mode: Mode) -> None:
             return
 
         await _stage_data(mode)
-        await _stage_gate(mode)
-        await _stage_regime(mode)
+        passed_symbols = await _stage_gate(mode)
+        await _stage_regime(mode, passed_symbols)
         await _stage_structure(mode)
         await _stage_risk(mode)
         await _stage_advisory(mode)
@@ -199,6 +244,14 @@ async def run_cycle(mode: Mode) -> None:
 
         logger.info("cycle_complete", mode=mode, outcome="COMPLETE")
     except GateBlockedError as exc:
+        logger.warning(
+            "cycle_aborted",
+            mode=mode,
+            outcome="ABORT",
+            reason_code=exc.reason_code.value,
+        )
+        return
+    except RegimeNoTradeError as exc:
         logger.warning(
             "cycle_aborted",
             mode=mode,

@@ -14,6 +14,7 @@ from shared.constants.reason_codes import ReasonCode
 from shared.logging_config import configure_logging
 from worker.cycle import run_cycle
 from worker.main import make_cycle_fn
+from worker.strategy.regime import RegimeClassification
 
 
 def _parse_json_logs(buf: io.StringIO) -> list[dict[str, object]]:
@@ -23,14 +24,30 @@ def _parse_json_logs(buf: io.StringIO) -> list[dict[str, object]]:
 
 @contextmanager
 def _gate_pass_context() -> Iterator[None]:
-    """Patch gate buffer/cache/evaluator to pass without Redis or warmed buffer."""
+    """Patch gate and regime stages to pass without Redis, DB snapshots, or full buffers."""
     mock_buf = MagicMock()
     mock_buf.get_candles = MagicMock(return_value=[MagicMock()])
+    sample_regime = RegimeClassification(
+        symbol="ETHUSD",
+        mode="intraday",
+        regime="TRENDING",
+        direction="UP",
+        adx_value=30.0,
+        atr_ratio=1.0,
+        ema200_slope=0.01,
+        hysteresis_state="TREND_ACTIVE",
+        mtf_aligned=True,
+    )
     with ExitStack() as stack:
         stack.enter_context(patch("worker.cycle.get_cached_gate", new=AsyncMock(return_value=None)))
         stack.enter_context(patch("worker.cycle.set_cached_gate", new=AsyncMock(return_value=None)))
         stack.enter_context(patch("worker.cycle.get_default_buffer", return_value=mock_buf))
         stack.enter_context(patch("worker.cycle.check_pre_trade_gate", return_value=(None, {})))
+        stack.enter_context(
+            patch("worker.cycle.classify_regime", new=AsyncMock(return_value=sample_regime))
+        )
+        stack.enter_context(patch("worker.cycle.save_state", new=AsyncMock(return_value=None)))
+        stack.enter_context(patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)))
         yield
 
 

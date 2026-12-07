@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 5 — COMPLETE
-- Active Task: Phase 6 Task 6.1 (Regime Classifier)
-- Last Completed Task: Task 5.3b (Pre-Trade Gate + Cache + WS wiring)
-- Last Updated (UTC): 2026-12-07T03:36Z
+- Current Phase: Phase 6 — IN PROGRESS
+- Active Task: Pending Task 6.2 (MTF Conflict Resolver)
+- Last Completed Task: Task 6.1 (Regime Classifier + Hysteresis)
+- Last Updated (UTC): 2026-12-07T03:54Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 6.1 Three-Layer Regime Classifier & Hysteresis
+- Task 6.1: 3-layer regime classifier. Layer 1 ATR (YAML thresholds 1.5/0.8), Layer 2 EMA200 slope (0.005), Layer 3 ADX hysteresis (entry>25, exit<20). RegimeType stays 4 states + direction field. Redis primary + PG fallback with 24h staleness guard. Writes regime_snapshots on each classification (audit + fallback). No 18/22 magic numbers.
+
 ### 2026-12-07 — Task 5.3b Pre-Trade Gate, Cache, Warmup & 5m Feed
 - Task 5.3b: Pre-trade gate wired. 5m feed added. Warmup REST hydration. Redis cache fail-open on read, fail-closed on write. Known limitation: _stage_data still on synthetic (unify in Phase 6 follow-up).
 
@@ -177,13 +180,14 @@
 - Supabase project: Mumbai region, free tier.
 - `config/macro_calendar.json` must be updated monthly (manual operational cadence TBD).
 - Known limitation: `_stage_data` uses synthetic candle. Both paths pass in production because warmup fills buffer.
+- `regime_snapshots` will grow ~180k rows/month; add retention policy in v2 if needed.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
 - TODO Phase 6 follow-up: unify `_stage_data` with real `CandleBuffer`.
 
 ## 6. Next Step
-- Phase 6 Task 6.1 — Regime Classifier. Wait for `'go'`.
+- Task 6.2 — MTF Conflict Resolver. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

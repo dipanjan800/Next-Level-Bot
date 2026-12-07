@@ -61,6 +61,8 @@ def test_all_three_configs_load() -> None:
     configs = [load_strategy_config(m) for m in ("scalping", "intraday", "swing")]
     assert [c.mode for c in configs] == ["scalping", "intraday", "swing"]
     assert all(isinstance(c, StrategyConfig) for c in configs)
+    assert all(c.regime.atr_high_vol_threshold == 1.5 for c in configs)
+    assert all(c.regime.atr_compressed_threshold == 0.8 for c in configs)
 
 
 def test_config_is_frozen() -> None:
@@ -123,6 +125,16 @@ def test_hysteresis_exit_ge_entry_rejected(tmp_path: Path) -> None:
     data["regime"]["adx_trend_entry"] = 25
     _write_temp_yaml(tmp_path, "intraday", data)
     with pytest.raises(ValidationError, match="hysteresis"):
+        load_strategy_config("intraday", config_dir=tmp_path)
+
+
+def test_rejects_atr_compressed_ge_high_vol(tmp_path: Path) -> None:
+    """RegimeConfig rejects atr_compressed_threshold >= atr_high_vol_threshold."""
+    data = _load_raw_yaml("intraday")
+    data["regime"]["atr_compressed_threshold"] = 1.5
+    data["regime"]["atr_high_vol_threshold"] = 1.5
+    _write_temp_yaml(tmp_path, "intraday", data)
+    with pytest.raises(ValidationError, match="atr_compressed_threshold < atr_high_vol_threshold"):
         load_strategy_config("intraday", config_dir=tmp_path)
 
 

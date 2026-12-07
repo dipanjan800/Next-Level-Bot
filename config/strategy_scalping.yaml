@@ -20,6 +20,8 @@ gate:
 regime:
   adx_trend_entry: 25
   adx_trend_exit: 20
+  atr_compressed_threshold: 0.8
+  atr_high_vol_threshold: 1.5
   ema_period: 200
   ema_slope_threshold: 0.005
 

@@ -44,6 +44,8 @@ class RegimeConfig(BaseModel):
 
     adx_trend_entry: float = Field(ge=0, le=100)
     adx_trend_exit: float = Field(ge=0, le=100)
+    atr_compressed_threshold: float = Field(gt=0)
+    atr_high_vol_threshold: float = Field(gt=0)
     ema_period: int = Field(ge=10, le=500)
     ema_slope_threshold: float = Field(ge=0, le=1)
 
@@ -51,6 +53,8 @@ class RegimeConfig(BaseModel):
     def _validate_hysteresis(self) -> Self:
         if self.adx_trend_exit >= self.adx_trend_entry:
             raise ValueError("hysteresis requires adx_trend_exit < adx_trend_entry")
+        if self.atr_compressed_threshold >= self.atr_high_vol_threshold:
+            raise ValueError("atr_compressed_threshold < atr_high_vol_threshold required")
         return self
 
 

@@ -12,11 +12,16 @@ from shared.utils import timeframe_to_seconds
 from worker.data.candle_buffer import CandleBuffer
 from worker.data.delta_ws import DEFAULT_SYMBOLS, DEFAULT_TIMEFRAMES
 from worker.data.rest_client import DeltaRestClient, RateLimitExceeded
-from worker.gates.indicators import MIN_CANDLES_FOR_INDICATORS
+from worker.gates.indicators import MIN_CANDLES_FOR_REGIME
 
-__all__ = ["WARMUP_LOOKBACK_MULTIPLIER", "warmup_buffer"]
+__all__ = [
+    "DEFAULT_WARMUP_CANDLES",
+    "WARMUP_LOOKBACK_MULTIPLIER",
+    "warmup_buffer",
+]
 
-WARMUP_LOOKBACK_MULTIPLIER = 2
+DEFAULT_WARMUP_CANDLES = 250
+WARMUP_LOOKBACK_MULTIPLIER = 1
 
 logger = get_logger(__name__)
 
@@ -26,9 +31,10 @@ async def warmup_buffer(
     buffer: CandleBuffer,
     symbols: Sequence[str] = DEFAULT_SYMBOLS,
     timeframes: Sequence[str] = DEFAULT_TIMEFRAMES,
-    min_candles: int = MIN_CANDLES_FOR_INDICATORS,
+    min_candles: int = DEFAULT_WARMUP_CANDLES,
 ) -> dict[tuple[str, str], int]:
     """Hydrate CandleBuffer sequentially across all streams, continuing on failures."""
+    _ = MIN_CANDLES_FOR_REGIME  # minimum bars required once regime EMA200 runs
     counts: dict[tuple[str, str], int] = {}
     for symbol in symbols:
         for timeframe in timeframes:
@@ -49,6 +55,7 @@ async def warmup_buffer(
                     symbol=symbol,
                     timeframe=timeframe,
                     candles_count=len(candles),
+                    warmup_fetched_target=min_candles,
                 )
             except (RateLimitExceeded, httpx.HTTPError, ValueError) as exc:
                 counts[(symbol, timeframe)] = 0

@@ -12,6 +12,7 @@ import structlog
 
 from shared.logging_config import LOG_FORMAT_ENV_VAR, REDACTED_VALUE, configure_logging, get_logger
 from worker.main import make_cycle_fn
+from worker.strategy.regime import RegimeClassification
 
 
 def test_configure_logging_json(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -58,12 +59,26 @@ async def test_cycle_generates_trace_id() -> None:
     mock_fetch = AsyncMock(return_value={"trading_halted": False, "halt_reason": None})
     mock_buf = MagicMock()
     mock_buf.get_candles = MagicMock(return_value=[MagicMock()])
+    sample_regime = RegimeClassification(
+        symbol="ETHUSD",
+        mode="intraday",
+        regime="TRENDING",
+        direction="UP",
+        adx_value=30.0,
+        atr_ratio=1.0,
+        ema200_slope=0.01,
+        hysteresis_state="TREND_ACTIVE",
+        mtf_aligned=True,
+    )
     with (
         patch("worker.cycle.fetch_one", new=mock_fetch),
         patch("worker.cycle.get_cached_gate", new=AsyncMock(return_value=None)),
         patch("worker.cycle.set_cached_gate", new=AsyncMock(return_value=None)),
         patch("worker.cycle.get_default_buffer", return_value=mock_buf),
         patch("worker.cycle.check_pre_trade_gate", return_value=(None, {})),
+        patch("worker.cycle.classify_regime", new=AsyncMock(return_value=sample_regime)),
+        patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
     ):
         await cycle_fn()
         await cycle_fn()

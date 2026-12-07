@@ -22,6 +22,7 @@ from worker.gates.gate_cache import (
     set_cached_gate,
 )
 from worker.gates.pre_trade import check_pre_trade_gate
+from worker.strategy.regime import RegimeClassification
 
 
 def _gate_cfg() -> GateConfig:
@@ -151,6 +152,17 @@ async def test_gate_uses_redis_cache_on_repeat_call() -> None:
     assert cached is not None
     assert cached["passed"] is True
 
+    sample_regime = RegimeClassification(
+        symbol="ETHUSD",
+        mode="scalping",
+        regime="TRENDING",
+        direction="UP",
+        adx_value=30.0,
+        atr_ratio=1.0,
+        ema200_slope=0.01,
+        hysteresis_state="TREND_ACTIVE",
+        mtf_aligned=True,
+    )
     mock_fetch = AsyncMock(return_value={"trading_halted": False, "halt_reason": None})
     with (
         patch("worker.cycle.fetch_one", new=mock_fetch),
@@ -159,6 +171,9 @@ async def test_gate_uses_redis_cache_on_repeat_call() -> None:
             new=AsyncMock(return_value={"passed": True, "indicators": {}}),
         ),
         patch("worker.cycle.check_pre_trade_gate") as mock_eval,
+        patch("worker.cycle.classify_regime", new=AsyncMock(return_value=sample_regime)),
+        patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
     ):
         await run_cycle("scalping")
 
@@ -252,6 +267,17 @@ async def test_cycle_proceeds_if_any_symbol_passes() -> None:
     mock_buf = MagicMock()
     mock_buf.get_candles = MagicMock(return_value=_dummy_candles())
 
+    sample_regime = RegimeClassification(
+        symbol="ETHUSD",
+        mode="scalping",
+        regime="TRENDING",
+        direction="UP",
+        adx_value=30.0,
+        atr_ratio=1.0,
+        ema200_slope=0.01,
+        hysteresis_state="TREND_ACTIVE",
+        mtf_aligned=True,
+    )
     with (
         patch("worker.cycle.fetch_one", new=mock_fetch),
         patch("worker.cycle.get_cached_gate", new=AsyncMock(return_value=None)),
@@ -265,6 +291,9 @@ async def test_cycle_proceeds_if_any_symbol_passes() -> None:
                 (ReasonCode.GATE_BLOCKED, {}),
             ],
         ),
+        patch("worker.cycle.classify_regime", new=AsyncMock(return_value=sample_regime)),
+        patch("worker.cycle.save_state", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
     ):
         await run_cycle("scalping")
 

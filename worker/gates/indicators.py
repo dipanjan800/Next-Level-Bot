@@ -27,9 +27,13 @@ __all__ = [
     "BB_PERIOD",
     "BB_STD",
     "CHOP_PERIOD",
+    "EMA_PERIOD_DEFAULT",
+    "EMA_SLOPE_LOOKBACK",
     "MIN_CANDLES_FOR_INDICATORS",
+    "MIN_CANDLES_FOR_REGIME",
     "RVOL_PERIOD",
     "compute_indicators",
+    "compute_regime_indicators",
 ]
 
 ADX_PERIOD = 14
@@ -38,9 +42,12 @@ ATR_MA_PERIOD = 50
 BB_PERIOD = 20
 BB_STD = 2
 CHOP_PERIOD = 14
+EMA_PERIOD_DEFAULT = 200
+EMA_SLOPE_LOOKBACK = 10
 RVOL_PERIOD = 20
 
 MIN_CANDLES_FOR_INDICATORS = 100
+MIN_CANDLES_FOR_REGIME = EMA_PERIOD_DEFAULT + EMA_SLOPE_LOOKBACK + 1
 _CHOP_SCALE = 100.0
 
 logger = get_logger(__name__)
@@ -126,3 +133,36 @@ def compute_indicators(candles: Sequence[Candle]) -> dict[str, float] | None:
         return None
 
     return result
+
+
+def compute_regime_indicators(
+    candles: Sequence[Candle],
+    ema_period: int = EMA_PERIOD_DEFAULT,
+) -> dict[str, float] | None:
+    """Compute 10-bar EMA slope for regime direction; fail closed on invalid inputs."""
+    required = max(MIN_CANDLES_FOR_INDICATORS, ema_period + EMA_SLOPE_LOOKBACK + 1)
+    if len(candles) < required:
+        return None
+
+    close = pd.Series([c.close for c in candles], dtype="float64")
+    if not bool(close.map(math.isfinite).all()):
+        logger.warning("regime_indicators_non_finite_input", count=len(candles))
+        return None
+
+    try:
+        ema = close.ewm(span=ema_period, adjust=False).mean()
+        ema_prev = float(ema.iloc[-(EMA_SLOPE_LOOKBACK + 1)])
+        ema_curr = float(ema.iloc[-1])
+    except Exception as exc:
+        logger.warning("regime_indicators_computation_error", error_type=type(exc).__name__)
+        return None
+
+    if not (math.isfinite(ema_prev) and math.isfinite(ema_curr)) or ema_prev <= 0:
+        return None
+
+    ema200_slope = (ema_curr - ema_prev) / ema_prev
+    if not math.isfinite(ema200_slope):
+        logger.warning("regime_indicators_non_finite_output", count=len(candles))
+        return None
+
+    return {"ema200_slope": ema200_slope}
