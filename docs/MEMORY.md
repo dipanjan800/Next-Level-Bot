@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 6 — IN PROGRESS
-- Active Task: Pending Task 6.3 (Strategy Interface ABC + Registry)
-- Last Completed Task: Task 6.2 (MTF Conflict Resolver)
-- Last Updated (UTC): 2026-12-07T04:32Z
+- Current Phase: Phase 6 — COMPLETE
+- Active Task: Pending Phase 7 Task 7.1 (Structure Layer — pyvsmc)
+- Last Completed Task: Task 6.3 (Strategy Interface)
+- Last Updated (UTC): 2026-12-07T06:48Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 6.3 Strategy Interface (ABC + Registry) — PHASE 6 COMPLETE
+- Task 6.3: Strategy ABC with `@classmethod` `mode()`, config validation in `__init__`, `evaluate_with_guards` wrapper applies `HIGH_VOLATILITY`/`NO_TRADE_ZONE` filter (returns `REGIME_NO_TRADE`). `register()` rejects non-subclass/abstract/duplicate/invalid-mode. PHASE 6 COMPLETE (regime + MTF + strategy contract).
+
 ### 2026-12-07 — Task 6.2 Multi-Timeframe Conflict Resolver
 - Task 6.2: Conservative MTF resolver in `worker/strategy/mtf_resolver.py` enforcing 1h precedence for scalping (`5m`) and intraday (`15m`), with `swing` (`1h`) skipped (`upper_tf_regime=None`, `mtf_aligned=True`). Upper-TF 1h classification is read-only (`min_required=211`, no `save_state` for 1h). Dedicated `_stage_mtf` runs `save_snapshot` with resolved `$6=upper_tf_regime` and `mtf_aligned`, aborting with `MTF_CONFLICT_CANCELLED` only if no aligned tradable symbols remain.
 
@@ -188,10 +191,10 @@
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
 - TODO Phase 6 follow-up: unify `_stage_data` with real `CandleBuffer`.
-- TODO Phase 6.3: add `HIGH_VOLATILITY` strategy filter (lower-TF `HIGH_VOLATILITY` is not cancelled by MTF resolver).
+- RESOLVED Phase 6.3: `HIGH_VOLATILITY` filtered in `evaluate_with_guards()`, returns `StrategySignal(NONE, REGIME_NO_TRADE)`.
 
 ## 6. Next Step
-- Task 6.3 — Strategy Interface (ABC + Registry). Wait for `'go'`.
+- Phase 7 Task 7.1 — `pyvsmc` structure detection (sweep + OB). Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
