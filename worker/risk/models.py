@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from shared.constants.reason_codes import ReasonCode
-from shared.constants.risk_limits import FUNDING_RATE_SANITY_MAX
+from shared.constants.risk_limits import (
+    FUNDING_RATE_SANITY_MAX,
+    KELLY_FRACTION_MAX_DECIMAL,
+    LEVERAGE_MAX_DECIMAL,
+)
+from shared.schemas.aliases import Mode, UtcDatetime
 from shared.schemas.strategy_signal import StrategySignal
 
-__all__ = ["EligibleSignal", "ProductInfo"]
+__all__ = ["EligibleSignal", "PositionIntent", "ProductInfo"]
 
 
 class ProductInfo(BaseModel):
@@ -52,3 +59,37 @@ class EligibleSignal(BaseModel):
                 "Expected |rate| <= 0.01. If you have 0.05%, pass 0.0005 not 0.05."
             )
         return v
+
+
+class PositionIntent(BaseModel):
+    """Sized futures trade intent with tick-rounded SL/TP and verified INR risk."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    symbol: str = Field(min_length=1, max_length=20)
+    mode: Mode
+    side: Literal["LONG", "SHORT"]
+    qty: int = Field(gt=0)
+    entry_price_usd: Decimal = Field(gt=0)
+    sl_price_usd: Decimal = Field(gt=0)
+    tp_price_usd: Decimal = Field(gt=0)
+    sl_distance_pct: Decimal = Field(gt=0)
+    tp_distance_pct: Decimal = Field(gt=0)
+    position_notional_inr: Decimal = Field(gt=0)
+    risk_amount_inr: Decimal = Field(gt=0)
+    leverage: Decimal = Field(gt=0, le=LEVERAGE_MAX_DECIMAL)
+    kelly_fraction_used: Decimal = Field(gt=0, le=KELLY_FRACTION_MAX_DECIMAL)
+    config_version: str = Field(pattern=r"^v[0-9]+$")
+    ts_utc: UtcDatetime | datetime
+
+    @model_validator(mode="after")
+    def _validate_bracket_geometry(self) -> Self:
+        if self.side == "LONG" and not (
+            self.sl_price_usd < self.entry_price_usd < self.tp_price_usd
+        ):
+            raise ValueError("LONG requires sl_price_usd < entry_price_usd < tp_price_usd")
+        if self.side == "SHORT" and not (
+            self.tp_price_usd < self.entry_price_usd < self.sl_price_usd
+        ):
+            raise ValueError("SHORT requires tp_price_usd < entry_price_usd < sl_price_usd")
+        return self

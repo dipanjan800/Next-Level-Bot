@@ -9,9 +9,14 @@ from typing import Final
 
 __all__ = [
     "KELLY_FRACTION_MAX",
+    "KELLY_FRACTION_MAX_DECIMAL",
+    "KELLY_WIN_PROB_DEFAULT",
     "RISK_PER_TRADE_PCT_MAX",
     "RISK_PER_TRADE_PCT_MAX_DECIMAL",
     "LEVERAGE_MAX",
+    "LEVERAGE_MAX_DECIMAL",
+    "MIN_SL_PCT",
+    "MAX_SL_PCT",
     "PORTFOLIO_DD_MAX",
     "DAILY_LOSS_PCT_MAX",
     "WEEKLY_LOSS_PCT_MAX",
@@ -28,6 +33,8 @@ __all__ = [
 ]
 
 KELLY_FRACTION_MAX: Final[float] = 0.5
+KELLY_FRACTION_MAX_DECIMAL: Final[Decimal] = Decimal("0.5")
+KELLY_WIN_PROB_DEFAULT: Final[Decimal] = Decimal("0.45")
 # NOTE: "_PCT" suffix is LEGACY naming. All _PCT values are DECIMAL FRACTIONS
 # (0.0005 = 0.05%), NOT percentage points. Delta /v2/tickers returns
 # PERCENTAGE POINTS — always divide by 100 before passing here.
@@ -37,6 +44,9 @@ RISK_PER_TRADE_PCT_MAX: Final[float] = 0.02
 # PERCENTAGE POINTS — always divide by 100 before passing here.
 RISK_PER_TRADE_PCT_MAX_DECIMAL: Final[Decimal] = Decimal("0.02")
 LEVERAGE_MAX: Final[float] = 5.0
+LEVERAGE_MAX_DECIMAL: Final[Decimal] = Decimal("5")
+MIN_SL_PCT: Final[Decimal] = Decimal("0.001")
+MAX_SL_PCT: Final[Decimal] = Decimal("0.05")
 PORTFOLIO_DD_MAX: Final[float] = 0.15
 DAILY_LOSS_PCT_MAX: Final[float] = 0.02
 WEEKLY_LOSS_PCT_MAX: Final[float] = 0.05

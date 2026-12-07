@@ -87,6 +87,7 @@ def _gate_pass_context() -> Iterator[None]:
             patch("worker.cycle.evaluate_with_guards", new=AsyncMock(return_value=sample_signal))
         )
         stack.enter_context(patch("worker.cycle.get_default_rest_client", return_value=None))
+        stack.enter_context(patch("worker.cycle.compute_indicators", return_value={"atr": 50.0}))
         stack.enter_context(
             patch.dict(
                 "worker.cycle.PRODUCT_REGISTRY",
@@ -166,6 +167,7 @@ async def test_cycle_proceeds_if_not_halted() -> None:
         "structure",
         "strategy",
         "eligibility",
+        "sizing",
         "risk",
         "advisory",
         "execution",
@@ -231,7 +233,7 @@ async def test_cycle_logs_trace_id() -> None:
         structlog.contextvars.clear_contextvars()
 
     logs = _parse_json_logs(buf)
-    assert len(logs) == 13
+    assert len(logs) == 14
     assert all(entry.get("trace_id") == "trace_abc_123" for entry in logs)
 
 

@@ -11,12 +11,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 import redis.asyncio as aioredis
 
 from shared.constants.reason_codes import ReasonCode
-from shared.constants.risk_limits import DEFAULT_STARTUP_SL_PCT
+from shared.constants.risk_limits import DEFAULT_EQUITY_INR, DEFAULT_STARTUP_SL_PCT
 from shared.logging_config import get_logger
 from shared.redis_client import get_redis
 from shared.schemas.aliases import Mode
@@ -30,13 +30,14 @@ from worker.data.rest_client import get_default_rest_client
 from worker.db import fetch_one
 from worker.gates.data_quality import DataQualityError, check_data_quality
 from worker.gates.gate_cache import compute_gate_cache_ttl, get_cached_gate, set_cached_gate
-from worker.gates.indicators import MIN_CANDLES_FOR_INDICATORS
+from worker.gates.indicators import MIN_CANDLES_FOR_INDICATORS, compute_indicators
 from worker.gates.macro_blackout import MacroBlackoutError, find_active_blackout_event
 from worker.gates.pre_trade import GateBlockedError, check_pre_trade_gate
 from worker.risk.correlation import check_correlation_cap, compute_correlations
 from worker.risk.eligibility import check_instrument_eligibility
 from worker.risk.funding import check_funding_rate
-from worker.risk.models import EligibleSignal
+from worker.risk.models import EligibleSignal, PositionIntent
+from worker.risk.position_sizer import compute_position_size
 from worker.risk.startup_products import PRODUCT_REGISTRY
 from worker.strategy import evaluate_with_guards, get_strategy
 from worker.strategy.mtf_resolver import MTFConflictError, check_mtf_alignment
@@ -418,13 +419,70 @@ async def _stage_eligibility(
     return eligible_signals
 
 
+async def _stage_sizing(
+    mode: Mode,
+    eligible_signals: list[EligibleSignal],
+) -> list[PositionIntent]:
+    """Compute Kelly + ATR contract sizes for eligible signals."""
+    cfg = load_strategy_config(mode)
+    buffer = get_default_buffer()
+    intents: list[PositionIntent] = []
+
+    for elig in eligible_signals:
+        symbol = elig.product.symbol
+        sig_side = elig.original_signal.signal
+        if sig_side not in ("LONG", "SHORT"):
+            continue
+        side: Literal["LONG", "SHORT"] = "LONG" if sig_side == "LONG" else "SHORT"
+
+        candles = buffer.get_candles(symbol, cfg.timeframe)
+        if not candles:
+            continue
+        indicators = compute_indicators(candles)
+        if indicators is None:
+            continue
+
+        atr_usd = Decimal(str(indicators["atr"]))
+        entry_price_usd = Decimal(str(candles[-1].close))
+
+        intent, reason, detail = compute_position_size(
+            symbol=symbol,
+            side=side,
+            cfg=cfg,
+            product=elig.product,
+            entry_price_usd=entry_price_usd,
+            atr_usd=atr_usd,
+            equity_inr=DEFAULT_EQUITY_INR,
+            funding_rate_8h=elig.funding_rate_8h,
+        )
+        if intent is not None:
+            intents.append(intent)
+        else:
+            logger.info(
+                "sizing_rejected",
+                symbol=symbol,
+                mode=mode,
+                reason_code=reason.value if reason is not None else None,
+                detail=detail,
+            )
+
+    logger.info(
+        "cycle_stage",
+        stage="sizing",
+        mode=mode,
+        intents_count=len(intents),
+        rejected_count=len(eligible_signals) - len(intents),
+    )
+    return intents
+
+
 async def _stage_risk(
     mode: Mode,
-    eligible_signals: list[EligibleSignal] | None = None,
+    position_intents: list[PositionIntent] | None = None,
 ) -> None:
-    """Placeholder for Phase 8.2 portfolio limits and Kelly risk sizing."""
-    count = len(eligible_signals) if eligible_signals is not None else 0
-    logger.info("cycle_stage", stage="risk", mode=mode, eligible_count=count)
+    """Placeholder for Phase 8.3 portfolio limits, drawdown caps, and kill-switch."""
+    count = len(position_intents) if position_intents is not None else 0
+    logger.info("cycle_stage", stage="risk", mode=mode, intents_count=count)
 
 
 async def _stage_advisory(mode: Mode) -> None:
@@ -472,7 +530,8 @@ async def run_cycle(mode: Mode) -> None:
         passed_structures = await _stage_structure(mode, aligned)
         signal_pairs = await _stage_strategy(mode, passed_structures, aligned)
         eligible = await _stage_eligibility(mode, signal_pairs, [])
-        await _stage_risk(mode, eligible)
+        intents = await _stage_sizing(mode, eligible)
+        await _stage_risk(mode, intents)
         await _stage_advisory(mode)
         await _stage_execution(mode)
 

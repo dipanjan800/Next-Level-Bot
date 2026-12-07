@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 8 — IN PROGRESS
-- Active Task: Pending Task 8.2 (Position sizer)
-- Last Completed Task: Task 8.1b-ii (Correlation + pipeline wiring)
-- Last Updated (UTC): 2026-12-07T09:05Z
+- Active Task: Pending Task 8.3 (Kill-switch + portfolio limits)
+- Last Completed Task: Task 8.2 (Position sizer)
+- Last Updated (UTC): 2026-12-07T12:02Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 8.2 Kelly + ATR Contract-Risk Position Sizer
+- Task 8.2: Contract-risk sizing (`qty = risk_amount / per_contract_risk` after tick rounding). SL rounds AWAY from entry (conservative). Kelly half with `p=0.45` default. 2% cap + YAML 1.5% both bind. Post-rounding `actual_risk` assertion. Funding TP recomputed on real ATR `tp_pct` (authoritative — `8.1b-ii`'s `adjusted_tp_pct` is placeholder). PHASE 8 (2/3) DONE.
+
 ### 2026-12-07 — Task 8.1b-ii Correlation Guard & _stage_eligibility Wiring
 - Task 8.1b-ii: Daily log returns (31 candles → 30 returns), Pearson corr from `numpy`, Redis 1h cache (`corr:30d:{sorted_a}:{sorted_b}`). Combined risk uses `Decimal` (avoids `0.01+0.02` float drift). Strict `>` boundaries (`corr > 0.7`, `combined > 0.03`). `current_positions` dormant until Phase 10. `_stage_strategy` now returns `(symbol, signal)` pairs. PHASE 8 (2/3) — eligibility layer complete.
 
@@ -204,6 +207,7 @@
 - `regime_snapshots` will grow ~180k rows/month; add retention policy in v2 if needed.
 - BTC may pass eligibility if ATR-based SL% is small (~1.8%). PRD's 'BTC disabled' was based on 5% SL assumption. Per-cycle check is authoritative.
 - `expected_hold_hours=24` for swing over-estimates funding cost by 1.5–3x (actual holds average 8–12h). Add empirical tracking post-dry-run to tune.
+- `8.1b-ii`'s `adjusted_tp_pct` is placeholder (uses `DEFAULT_STARTUP_SL_PCT`). `8.2` recomputes funding authoritatively on real ATR `tp_pct`. Never trust `eligible_signal.adjusted_tp_pct` for final sizing.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -212,9 +216,10 @@
 - `polars 2.2.0` pinned by `pyvsmc 0.3.7`. Monitor for `pyvsmc` releases requiring newer `polars`.
 - `USDT_INR_RATE=85` hardcoded in `risk_limits.py`. Update manually if rate moves beyond ±3%. v2: fetch from Delta `/wallet` or external FX API.
 - Funding TP adjustment is direction-agnostic (`abs()`). Favorable funding (negative for long, positive for short) does NOT reduce TP in v1; direction-aware deferred to v2 (`FUNDING_COST_REJECTED` unused in v1).
+- Tick rounding: SL rounds AWAY from entry (conservative). TP rounds nearest. Bracket geometry re-verified post-rounding.
 
 ## 6. Next Step
-- Task 8.2 — Position sizer (Kelly + ATR). HIGH RISK. Wait for `'go'`.
+- Task 8.3 — Kill-switch + portfolio limits (DD caps, correlation re-check, halt state machine). HIGH RISK. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
