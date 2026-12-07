@@ -124,6 +124,11 @@ async def test_make_cycle_fn_logs_and_returns_none() -> None:
         patch("worker.cycle.save_snapshot", new=AsyncMock(return_value=None)),
         patch("worker.cycle.detect_structure", return_value=make_long_structure()),
         patch("worker.cycle.save_structure_snapshot", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.auto_resume_check", new=AsyncMock(return_value=False)),
+        patch(
+            "worker.cycle._stage_risk",
+            new=AsyncMock(side_effect=lambda _mode, intents: intents),
+        ),
     ):
         awaitable = cycle_fn()
         assert inspect.isawaitable(awaitable)

@@ -295,6 +295,11 @@ async def test_cycle_produces_signal_when_all_aligned() -> None:
         patch("worker.cycle.save_structure_snapshot", new=AsyncMock(return_value=None)) as mock_ss,
         patch("worker.cycle.get_default_rest_client", return_value=None),
         patch("worker.cycle.compute_indicators", return_value={"atr": 50.0}),
+        patch("worker.cycle.auto_resume_check", new=AsyncMock(return_value=False)),
+        patch(
+            "worker.cycle._stage_risk",
+            new=AsyncMock(side_effect=lambda _mode, intents: intents),
+        ),
     ):
         await run_cycle("swing")
 

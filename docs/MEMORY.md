@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 8 — IN PROGRESS
-- Active Task: Pending Task 8.3c (Wire DD + kill-switch into _stage_risk)
-- Last Completed Task: Task 8.3b (Kill-switch state machine)
-- Last Updated (UTC): 2026-12-07T13:58Z
+- Current Phase: Phase 8 — COMPLETE
+- Active Task: Pending Phase 9 Task 9.1 (LangGraph Advisory)
+- Last Completed Task: Task 8.3c (Wire _stage_risk)
+- Last Updated (UTC): 2026-12-07T14:58Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 8.3c Wire _stage_risk & Cycle Auto-Resume — PHASE 8 COMPLETE
+- Task 8.3c: `_stage_risk` returns `list[PositionIntent]`, `auto_resume_check` runs BOTH in `run_cycle` (before `halt_check` — CRITICAL: allows auto-resume to actually execute) AND in `_stage_risk` (defensive + standalone-testable). DD breach calls `transition_to_halted_auto` and drops intents (`InvalidTransitionError`/DB error still drops). Empty intents logs `risk_skipped_no_intents` + `cycle_stage` (`stage="risk"`). `_stage_advisory`/`_stage_execution` accept `intents`. PHASE 8 (4/4) COMPLETE — full risk engine.
+
 ### 2026-12-07 — Task 8.3b Kill-Switch State Machine (system_state)
 - Task 8.3b: Implemented `KillSwitchState(StrEnum)` (`NORMAL`, `HALTED_AUTO`, `HALTED_MANUAL`, `RECOVERING`) and exact 6-edge `ALLOWED_TRANSITIONS` in `worker/risk/kill_switch.py` honoring `0002_support_tables.sql` CHECK invariants (`RECOVERING` keeps `halt_cleared_* = NULL`; `-> NORMAL` sets `halt_cleared_at/by` preserving `halt_triggered_at`). Consolidated `SYSTEM_STATE_SINGLETON_ID = 1` in `shared/constants/db.py`. Daily 2% / Weekly 5% auto-resume uses 1-step atomic `HALTED_AUTO -> NORMAL` gated on both IST rollover and `1h` cooldown (`can_auto_resume`). Read errors fail-closed to synthetic `HALTED_AUTO` (`TRADING_HALTED`); `UPDATE 0` concurrency loss returns `False` cleanly.
 
@@ -217,6 +220,7 @@
 - 13 tables now (12 + `peak_equity`). `trades` table contract: `realized_pnl` stores GROSS PnL (before fees), `fees` stores total fees. `portfolio_risk` computes net = `realized_pnl - fees`. Phase 10 MUST write GROSS into `realized_pnl` (never NET — would double-count fees).
 - **CRITICAL INCIDENT (2026-12-07):** Discovered that Task 2.2b "applied migrations" state did not match the live `.env` Supabase DB — only `peak_equity` (`0003`) and `is_authenticated()` (`0000`) were present, while 12 tables and 12 RLS policies were missing (caught when Step 1 `INSERT INTO trades` failed with `relation "trades" does not exist`). Action taken: applied `0001_core_trading_tables.sql`, `0002_support_tables.sql`, and policy files `0000`–`0003`. Verified 13 tables (`rowsecurity=true`), 13 policies, `system_state` (`NORMAL`), and functional `authenticated` (`1` row with UUID `sub`) vs `anon` (`0` rows) RLS enforcement.
 - **Lesson learned:** "Tests pass" ≠ "DB correct". Python unit tests are 100% mocked and never touch the real DB. Integration checks against Supabase MUST be re-verified with actual schema/query checks after any environment change.
+- Risk stage does ~5–6 DB queries per cycle (270 queries/min at peak across 3 modes × 3 symbols). Fine for Supabase free tier. Monitor in Phase 15; Redis state caching deferred to v2 if needed.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -230,7 +234,7 @@
 - On dirty reconciliation during `RECOVERING`, stay in `RECOVERING` (never transition `RECOVERING -> HALTED_*`); log `reconciliation_failed_staying_recovering`.
 
 ## 6. Next Step
-- Task 8.3c — Wire portfolio DD + kill-switch state machine (`auto_resume_check`, `read_current_state`, DD halts) into `_stage_risk`. HIGH RISK. Wait for `'go'`.
+- Phase 9 Task 9.1 — LangGraph Advisory (`bull`/`bear`/`risk` nodes). Advisory only, never executes. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

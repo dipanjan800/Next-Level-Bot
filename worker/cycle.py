@@ -37,7 +37,15 @@ from worker.gates.pre_trade import GateBlockedError, check_pre_trade_gate
 from worker.risk.correlation import check_correlation_cap, compute_correlations
 from worker.risk.eligibility import check_instrument_eligibility
 from worker.risk.funding import check_funding_rate
+from worker.risk.kill_switch import (
+    InvalidTransitionError,
+    KillSwitchState,
+    auto_resume_check,
+    read_current_state,
+    transition_to_halted_auto,
+)
 from worker.risk.models import EligibleSignal, PositionIntent
+from worker.risk.portfolio_risk import check_portfolio_limits, compute_portfolio_risk_state
 from worker.risk.position_sizer import compute_position_size
 from worker.risk.startup_products import PRODUCT_REGISTRY
 from worker.strategy import evaluate_with_guards, get_strategy
@@ -476,23 +484,118 @@ async def _stage_sizing(
     return intents
 
 
+_DD_HALT_REASONS: tuple[ReasonCode, ...] = (
+    ReasonCode.DRAWDOWN_LIMIT_15PCT,
+    ReasonCode.DAILY_LOSS_2PCT,
+    ReasonCode.WEEKLY_LOSS_5PCT,
+)
+
+
 async def _stage_risk(
     mode: Mode,
-    position_intents: list[PositionIntent] | None = None,
+    intents: list[PositionIntent],
+) -> list[PositionIntent]:
+    """Enforce kill-switch state and portfolio drawdown limits before advisory/execution."""
+    try:
+        await auto_resume_check()
+    except Exception:
+        logger.error("auto_resume_crashed", mode=mode, exc_info=True)
+
+    state = await read_current_state()
+    if state.state != KillSwitchState.NORMAL:
+        logger.warning(
+            "cycle_blocked_by_halt",
+            mode=mode,
+            state=state.state,
+            halt_reason=state.halt_reason.value if state.halt_reason is not None else None,
+        )
+        logger.info(
+            "cycle_stage",
+            stage="risk",
+            mode=mode,
+            intents_count=0,
+            blocked_by_halt=True,
+        )
+        return []
+
+    if not intents:
+        logger.info("risk_skipped_no_intents", mode=mode)
+        logger.info("cycle_stage", stage="risk", mode=mode, intents_count=0)
+        return []
+
+    risk_state = await compute_portfolio_risk_state()
+    if risk_state is None:
+        logger.error("portfolio_risk_unavailable", mode=mode)
+        logger.info(
+            "cycle_stage",
+            stage="risk",
+            mode=mode,
+            intents_count=0,
+            portfolio_risk_failed=True,
+        )
+        return []
+
+    verdict = check_portfolio_limits(risk_state)
+    if not verdict.allowed:
+        if verdict.reason_code in _DD_HALT_REASONS:
+            try:
+                await transition_to_halted_auto(verdict.reason_code)
+                logger.warning(
+                    "dd_halt_triggered",
+                    mode=mode,
+                    reason=verdict.reason_code.value,
+                    detail=verdict.detail,
+                )
+            except InvalidTransitionError:
+                logger.warning(
+                    "concurrent_dd_halt_lost",
+                    mode=mode,
+                    reason=verdict.reason_code.value,
+                )
+            except Exception:
+                logger.error("halt_transition_failed", mode=mode, exc_info=True)
+        else:
+            logger.warning(
+                "portfolio_risk_blocked",
+                mode=mode,
+                reason=verdict.reason_code.value if verdict.reason_code else "unknown",
+                detail=verdict.detail,
+            )
+        logger.info(
+            "cycle_stage",
+            stage="risk",
+            mode=mode,
+            intents_count=0,
+            dd_breach=True,
+            reason_code=verdict.reason_code.value if verdict.reason_code else None,
+        )
+        return []
+
+    logger.info(
+        "cycle_stage",
+        stage="risk",
+        mode=mode,
+        intents_count=len(intents),
+        portfolio_equity_inr=str(risk_state.current_equity_inr),
+        cumulative_dd_pct=str(risk_state.cumulative_dd_pct),
+    )
+    return intents
+
+
+async def _stage_advisory(
+    mode: Mode,
+    intents: list[PositionIntent],
 ) -> None:
-    """Placeholder for Phase 8.3 portfolio limits, drawdown caps, and kill-switch."""
-    count = len(position_intents) if position_intents is not None else 0
-    logger.info("cycle_stage", stage="risk", mode=mode, intents_count=count)
-
-
-async def _stage_advisory(mode: Mode) -> None:
     """Placeholder for Phase 9 LangGraph advisory evaluation."""
-    logger.info("cycle_stage", stage="advisory", mode=mode)
+    logger.info("cycle_stage", stage="advisory", mode=mode, intents_count=len(intents))
 
 
-async def _stage_execution(mode: Mode) -> None:
+async def _stage_execution(
+    mode: Mode,
+    intents: list[PositionIntent],
+) -> None:
     """Placeholder for Phase 10 Delta bracket order execution."""
-    logger.info("cycle_stage", stage="execution", mode=mode)
+    logger.info("cycle_stage", stage="execution", mode=mode, intents_count=len(intents))
 
 
 async def run_cycle(mode: Mode) -> None:
@@ -501,6 +604,11 @@ async def run_cycle(mode: Mode) -> None:
     logger.info("cycle_start", mode=mode, cycle_ts=cycle_ts)
 
     try:
+        try:
+            await auto_resume_check()
+        except Exception:
+            logger.error("auto_resume_crashed", mode=mode, exc_info=True)
+
         logger.info("cycle_stage", stage="halt_check", mode=mode)
         row = await fetch_one(_SQL_HALT_CHECK, SYSTEM_STATE_SINGLETON_ID)
         if row is None:
@@ -531,9 +639,9 @@ async def run_cycle(mode: Mode) -> None:
         signal_pairs = await _stage_strategy(mode, passed_structures, aligned)
         eligible = await _stage_eligibility(mode, signal_pairs, [])
         intents = await _stage_sizing(mode, eligible)
-        await _stage_risk(mode, intents)
-        await _stage_advisory(mode)
-        await _stage_execution(mode)
+        approved = await _stage_risk(mode, intents)
+        await _stage_advisory(mode, approved)
+        await _stage_execution(mode, approved)
 
         logger.info("cycle_complete", mode=mode, outcome="COMPLETE")
     except GateBlockedError as exc:

@@ -89,6 +89,11 @@ async def test_cycle_generates_trace_id() -> None:
             return_value=make_long_structure(mode="intraday"),
         ),
         patch("worker.cycle.save_structure_snapshot", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.auto_resume_check", new=AsyncMock(return_value=False)),
+        patch(
+            "worker.cycle._stage_risk",
+            new=AsyncMock(side_effect=lambda _mode, intents: intents),
+        ),
     ):
         await cycle_fn()
         await cycle_fn()

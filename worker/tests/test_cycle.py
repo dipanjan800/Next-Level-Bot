@@ -17,7 +17,7 @@ from shared.schemas.candle import Candle
 from shared.schemas.strategy_signal import StrategySignal
 from worker.cycle import run_cycle
 from worker.main import make_cycle_fn
-from worker.risk.models import ProductInfo
+from worker.risk.models import HaltStateSnapshot, PortfolioRiskState, ProductInfo
 from worker.strategy.regime import RegimeClassification
 from worker.tests.conftest import make_long_structure
 
@@ -88,6 +88,40 @@ def _gate_pass_context() -> Iterator[None]:
         )
         stack.enter_context(patch("worker.cycle.get_default_rest_client", return_value=None))
         stack.enter_context(patch("worker.cycle.compute_indicators", return_value={"atr": 50.0}))
+        stack.enter_context(
+            patch("worker.cycle.auto_resume_check", new=AsyncMock(return_value=False))
+        )
+        stack.enter_context(
+            patch(
+                "worker.cycle.read_current_state",
+                new=AsyncMock(
+                    return_value=HaltStateSnapshot(
+                        state="NORMAL",
+                        trading_halted=False,
+                        ts_utc=sample_structure.ts_utc,
+                    )
+                ),
+            )
+        )
+        stack.enter_context(
+            patch(
+                "worker.cycle.compute_portfolio_risk_state",
+                new=AsyncMock(
+                    return_value=PortfolioRiskState(
+                        starting_equity_inr=Decimal("10000"),
+                        current_equity_inr=Decimal("10000"),
+                        peak_equity_inr=Decimal("10000"),
+                        cumulative_pnl_inr=Decimal("0"),
+                        daily_pnl_inr=Decimal("0"),
+                        weekly_pnl_inr=Decimal("0"),
+                        cumulative_dd_pct=Decimal("0"),
+                        daily_dd_pct=Decimal("0"),
+                        weekly_dd_pct=Decimal("0"),
+                        computed_at=sample_structure.ts_utc,
+                    )
+                ),
+            )
+        )
         stack.enter_context(
             patch.dict(
                 "worker.cycle.PRODUCT_REGISTRY",
