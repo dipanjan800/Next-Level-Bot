@@ -15,9 +15,14 @@ from shared.logging_config import get_logger
 from shared.schemas.aliases import Mode
 from shared.schemas.candle import Candle
 from shared.schemas.config_loader import load_strategy_config
+from worker.data.candle_buffer import get_default_buffer
+from worker.data.delta_ws import DEFAULT_SYMBOLS
 from worker.db import fetch_one
 from worker.gates.data_quality import DataQualityError, check_data_quality
+from worker.gates.gate_cache import compute_gate_cache_ttl, get_cached_gate, set_cached_gate
+from worker.gates.indicators import MIN_CANDLES_FOR_INDICATORS
 from worker.gates.macro_blackout import MacroBlackoutError, find_active_blackout_event
+from worker.gates.pre_trade import GateBlockedError, check_pre_trade_gate
 
 __all__ = ["SYSTEM_STATE_SINGLETON_ID", "run_cycle"]
 
@@ -77,8 +82,58 @@ async def _stage_data(mode: Mode) -> None:
 
 
 async def _stage_gate(mode: Mode) -> None:
-    """Placeholder for Phase 5 deterministic pre-trade gate checks."""
-    logger.info("cycle_stage", stage="gate", mode=mode)
+    """Evaluate per-symbol deterministic pre-trade gates with Redis caching."""
+    cfg = load_strategy_config(mode)
+    ttl = compute_gate_cache_ttl(cfg.cycle_seconds)
+    passed_symbols: list[str] = []
+    blocked_symbols: list[str] = []
+    blocked_reasons: dict[str, str] = {}
+
+    for symbol in DEFAULT_SYMBOLS:
+        cached = await get_cached_gate(symbol, cfg.timeframe, cfg.config_version)
+        if cached is not None:
+            passed = bool(cached["passed"])
+        else:
+            candles = get_default_buffer().get_candles(
+                symbol,
+                cfg.timeframe,
+                min_required=MIN_CANDLES_FOR_INDICATORS,
+            )
+            if candles is None:
+                passed = False
+                indicators: dict[str, float] = {}
+            else:
+                reason, indicators = check_pre_trade_gate(candles, cfg.gate)
+                passed = reason is None
+            await set_cached_gate(
+                symbol,
+                cfg.timeframe,
+                cfg.config_version,
+                {
+                    "passed": passed,
+                    "indicators": indicators,
+                    "reason": None if passed else ReasonCode.GATE_BLOCKED.value,
+                },
+                ttl=ttl,
+            )
+
+        if passed:
+            passed_symbols.append(symbol)
+        else:
+            blocked_symbols.append(symbol)
+            blocked_reasons[symbol] = ReasonCode.GATE_BLOCKED.value
+            logger.debug("gate_blocked_symbol", symbol=symbol, mode=mode)
+
+    logger.info(
+        "cycle_stage",
+        stage="gate",
+        mode=mode,
+        passed_symbols=passed_symbols,
+        blocked_symbols=blocked_symbols,
+        blocked_reasons=blocked_reasons,
+    )
+    if not passed_symbols:
+        raise GateBlockedError()
 
 
 async def _stage_regime(mode: Mode) -> None:
@@ -143,6 +198,14 @@ async def run_cycle(mode: Mode) -> None:
         await _stage_execution(mode)
 
         logger.info("cycle_complete", mode=mode, outcome="COMPLETE")
+    except GateBlockedError as exc:
+        logger.warning(
+            "cycle_aborted",
+            mode=mode,
+            outcome="ABORT",
+            reason_code=exc.reason_code.value,
+        )
+        return
     except MacroBlackoutError as exc:
         logger.warning(
             "cycle_aborted",

@@ -113,7 +113,7 @@ def test_parse_ignores_heartbeat() -> None:
 
 
 def test_subscribe_payload_format() -> None:
-    """build_subscribe_payload emits Delta v2 channels for 1m, 15m, and 1h."""
+    """build_subscribe_payload emits Delta v2 channels for 5m, 15m, and 1h."""
     client = DeltaWebSocketClient()
     payload = client.build_subscribe_payload()
 
@@ -126,7 +126,7 @@ def test_subscribe_payload_format() -> None:
             ]
         },
     }
-    assert DEFAULT_TIMEFRAMES == ("1m", "15m", "1h")
+    assert DEFAULT_TIMEFRAMES == ("5m", "15m", "1h")
 
 
 async def test_reconnect_backoff_logic() -> None:

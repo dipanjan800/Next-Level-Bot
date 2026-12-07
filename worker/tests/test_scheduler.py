@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import io
 import json
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from shared.logging_config import configure_logging
 from shared.schemas.aliases import Mode
@@ -94,7 +94,15 @@ async def test_make_cycle_fn_logs_and_returns_none() -> None:
     cycle_fn = make_cycle_fn("scalping")
 
     mock_fetch = AsyncMock(return_value={"trading_halted": False, "halt_reason": None})
-    with patch("worker.cycle.fetch_one", new=mock_fetch):
+    mock_buf = MagicMock()
+    mock_buf.get_candles = MagicMock(return_value=[MagicMock()])
+    with (
+        patch("worker.cycle.fetch_one", new=mock_fetch),
+        patch("worker.cycle.get_cached_gate", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.set_cached_gate", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.get_default_buffer", return_value=mock_buf),
+        patch("worker.cycle.check_pre_trade_gate", return_value=(None, {})),
+    ):
         awaitable = cycle_fn()
         assert inspect.isawaitable(awaitable)
         await awaitable

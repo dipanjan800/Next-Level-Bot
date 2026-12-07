@@ -14,11 +14,14 @@ from dotenv import load_dotenv
 from shared.logging_config import configure_logging, get_logger
 from shared.redis_client import DeltaRateLimiter, close_redis, get_redis, init_redis
 from shared.schemas.aliases import Mode
+from shared.schemas.candle import Candle
 from shared.schemas.config_loader import load_strategy_config
 from worker.cycle import run_cycle
-from worker.data.delta_ws import DeltaWebSocketClient
+from worker.data.candle_buffer import get_default_buffer
+from worker.data.delta_ws import DEFAULT_SYMBOLS, DEFAULT_TIMEFRAMES, DeltaWebSocketClient
 from worker.data.redis_health import RedisHealthMonitor
 from worker.data.rest_client import DeltaRestClient
+from worker.data.warmup import warmup_buffer
 from worker.db import close_pool
 from worker.scheduler import create_scheduler, register_mode_job
 from worker.startup import perform_startup_checks
@@ -27,6 +30,7 @@ __all__ = ["MODES", "main", "make_cycle_fn"]
 
 MODES: tuple[Mode, ...] = ("scalping", "intraday", "swing")
 _SHUTDOWN_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGINT, signal.SIGTERM)
+_CANDLE_LOG_EVERY = 100
 
 
 def make_cycle_fn(mode: Mode) -> Callable[[], Awaitable[None]]:
@@ -74,15 +78,33 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
     try:
         await perform_startup_checks()
         await init_redis()
+        rest_client = DeltaRestClient(rate_limiter=DeltaRateLimiter(get_redis()))
+        buffer = get_default_buffer()
+        await warmup_buffer(rest_client, buffer, DEFAULT_SYMBOLS, DEFAULT_TIMEFRAMES)
         scheduler = create_scheduler()
 
         for mode in MODES:
             cfg = load_strategy_config(mode)
             register_mode_job(scheduler, mode, cfg.cycle_seconds, make_cycle_fn(mode))
 
+        candle_counts: dict[tuple[str, str], int] = {}
+
+        async def _on_candle(candle: Candle) -> None:
+            buffer.add_candle(candle)
+            key = (candle.symbol, candle.timeframe)
+            count = candle_counts.get(key, 0) + 1
+            candle_counts[key] = count
+            if count == 1 or count % _CANDLE_LOG_EVERY == 0:
+                logger.info(
+                    "ws_candle_received",
+                    symbol=candle.symbol,
+                    timeframe=candle.timeframe,
+                    ts_utc=candle.ts_utc.isoformat(),
+                    count=count,
+                )
+
         scheduler.start()
-        rate_limiter = DeltaRateLimiter(get_redis())
-        ws_client = DeltaWebSocketClient(rest_client=DeltaRestClient(rate_limiter=rate_limiter))
+        ws_client = DeltaWebSocketClient(on_candle=_on_candle, rest_client=rest_client)
         ws_task = asyncio.create_task(ws_client.run(), name="delta_ws")
         health_monitor = RedisHealthMonitor(get_redis())
         health_task = asyncio.create_task(health_monitor.run(), name="redis_health")

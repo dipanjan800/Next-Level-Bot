@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import json
 import logging
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import structlog
@@ -56,7 +56,15 @@ async def test_cycle_generates_trace_id() -> None:
 
     cycle_fn = make_cycle_fn("intraday")
     mock_fetch = AsyncMock(return_value={"trading_halted": False, "halt_reason": None})
-    with patch("worker.cycle.fetch_one", new=mock_fetch):
+    mock_buf = MagicMock()
+    mock_buf.get_candles = MagicMock(return_value=[MagicMock()])
+    with (
+        patch("worker.cycle.fetch_one", new=mock_fetch),
+        patch("worker.cycle.get_cached_gate", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.set_cached_gate", new=AsyncMock(return_value=None)),
+        patch("worker.cycle.get_default_buffer", return_value=mock_buf),
+        patch("worker.cycle.check_pre_trade_gate", return_value=(None, {})),
+    ):
         await cycle_fn()
         await cycle_fn()
 

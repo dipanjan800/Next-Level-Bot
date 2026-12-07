@@ -48,7 +48,7 @@ DELTA_WS_DEMO_URL = "wss://socket-ind.testnet.deltaex.org"
 DELTA_WS_LIVE_URL = "wss://socket.india.delta.exchange"
 
 DEFAULT_SYMBOLS: tuple[str, ...] = ("BTCUSD", "ETHUSD", "PAXGUSD")
-DEFAULT_TIMEFRAMES: tuple[str, ...] = ("1m", "15m", "1h")
+DEFAULT_TIMEFRAMES: tuple[str, ...] = ("5m", "15m", "1h")
 
 INITIAL_BACKOFF_SEC = 1.0
 MAX_BACKOFF_SEC = 60.0

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import io
 import json
-from unittest.mock import AsyncMock, patch
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import structlog
 
@@ -19,6 +21,19 @@ def _parse_json_logs(buf: io.StringIO) -> list[dict[str, object]]:
     return [json.loads(line) for line in buf.getvalue().strip().splitlines() if line.strip()]
 
 
+@contextmanager
+def _gate_pass_context() -> Iterator[None]:
+    """Patch gate buffer/cache/evaluator to pass without Redis or warmed buffer."""
+    mock_buf = MagicMock()
+    mock_buf.get_candles = MagicMock(return_value=[MagicMock()])
+    with ExitStack() as stack:
+        stack.enter_context(patch("worker.cycle.get_cached_gate", new=AsyncMock(return_value=None)))
+        stack.enter_context(patch("worker.cycle.set_cached_gate", new=AsyncMock(return_value=None)))
+        stack.enter_context(patch("worker.cycle.get_default_buffer", return_value=mock_buf))
+        stack.enter_context(patch("worker.cycle.check_pre_trade_gate", return_value=(None, {})))
+        yield
+
+
 async def test_cycle_aborts_if_halted() -> None:
     """Halted system_state aborts immediately with TRADING_HALTED and skips all 7 stages."""
     buf = io.StringIO()
@@ -27,7 +42,7 @@ async def test_cycle_aborts_if_halted() -> None:
         return_value={"trading_halted": True, "halt_reason": ReasonCode.MANUAL_HALT}
     )
 
-    with patch("worker.cycle.fetch_one", new=mock_fetch):
+    with patch("worker.cycle.fetch_one", new=mock_fetch), _gate_pass_context():
         await run_cycle("scalping")
 
     logs = _parse_json_logs(buf)
@@ -66,7 +81,7 @@ async def test_cycle_proceeds_if_not_halted() -> None:
     configure_logging(json_format=True, stream=buf)
     mock_fetch = AsyncMock(return_value={"trading_halted": False, "halt_reason": None})
 
-    with patch("worker.cycle.fetch_one", new=mock_fetch):
+    with patch("worker.cycle.fetch_one", new=mock_fetch), _gate_pass_context():
         await run_cycle("swing")
 
     logs = _parse_json_logs(buf)
@@ -91,7 +106,7 @@ async def test_cycle_handles_db_error_gracefully() -> None:
     configure_logging(json_format=True, stream=buf)
     mock_fetch = AsyncMock(side_effect=RuntimeError("db_timeout"))
 
-    with patch("worker.cycle.fetch_one", new=mock_fetch):
+    with patch("worker.cycle.fetch_one", new=mock_fetch), _gate_pass_context():
         await run_cycle("scalping")
 
     logs = _parse_json_logs(buf)
@@ -113,6 +128,7 @@ async def test_cycle_handles_stage_error_gracefully() -> None:
 
     with (
         patch("worker.cycle.fetch_one", new=mock_fetch),
+        _gate_pass_context(),
         patch("worker.cycle._stage_structure", new=AsyncMock(side_effect=ValueError("bad_candle"))),
     ):
         await run_cycle("intraday")
@@ -136,7 +152,7 @@ async def test_cycle_logs_trace_id() -> None:
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(trace_id="trace_abc_123")
     try:
-        with patch("worker.cycle.fetch_one", new=mock_fetch):
+        with patch("worker.cycle.fetch_one", new=mock_fetch), _gate_pass_context():
             await run_cycle("swing")
     finally:
         structlog.contextvars.clear_contextvars()
@@ -152,7 +168,7 @@ async def test_cycle_logs_start_and_complete() -> None:
     configure_logging(json_format=True, stream=buf)
     mock_fetch = AsyncMock(return_value={"trading_halted": False, "halt_reason": None})
 
-    with patch("worker.cycle.fetch_one", new=mock_fetch):
+    with patch("worker.cycle.fetch_one", new=mock_fetch), _gate_pass_context():
         await run_cycle("scalping")
 
     logs = _parse_json_logs(buf)

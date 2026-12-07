@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 5 — IN PROGRESS
-- Active Task: Pending Task 5.3b (Pre-Trade Gate + Redis cache + 5m feed)
-- Last Completed Task: Task 5.3a (Candle buffer + Indicators)
-- Last Updated (UTC): 2026-12-05T15:54Z
+- Current Phase: Phase 5 — COMPLETE
+- Active Task: Phase 6 Task 6.1 (Regime Classifier)
+- Last Completed Task: Task 5.3b (Pre-Trade Gate + Cache + WS wiring)
+- Last Updated (UTC): 2026-12-07T03:36Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 5.3b Pre-Trade Gate, Cache, Warmup & 5m Feed
+- Task 5.3b: Pre-trade gate wired. 5m feed added. Warmup REST hydration. Redis cache fail-open on read, fail-closed on write. Known limitation: _stage_data still on synthetic (unify in Phase 6 follow-up).
+
 ### 2026-12-05 — Task 5.3a Candle Buffer & Deterministic Pre-Trade Indicators
 - Decision: Task 5.3a: CandleBuffer (deque 300, same-ts upsert), indicators via ta + manual CI/RVOL. bb_width is FRACTIONAL (0.005 not 0.5). MIN_CANDLES = 100. All indicators fail-closed on NaN. ta is unmaintained (0.11.0, 2021) — flagged as risk; manual fallback noted.
 - Why: Provide O(1) bounded historical bar retention with live-tick upsert and verified non-NaN indicator calculation before adding Redis gate caching and cycle wiring in Task 5.3b.
@@ -173,12 +176,14 @@
 - Frontend lint/format (`eslint`, `prettier`) and pre-commit JS hooks are deferred to Phase 12 until `frontend/package.json` exists.
 - Supabase project: Mumbai region, free tier.
 - `config/macro_calendar.json` must be updated monthly (manual operational cadence TBD).
+- Known limitation: `_stage_data` uses synthetic candle. Both paths pass in production because warmup fills buffer.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
+- TODO Phase 6 follow-up: unify `_stage_data` with real `CandleBuffer`.
 
 ## 6. Next Step
-- Task 5.3b — Pre-trade gate + Redis cache + 5m feed. Wait for `'go'`.
+- Phase 6 Task 6.1 — Regime Classifier. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
