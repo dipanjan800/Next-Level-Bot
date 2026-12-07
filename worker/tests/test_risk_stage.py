@@ -259,7 +259,13 @@ async def test_auto_resumes_daily_then_proceeds() -> None:
         await run_cycle("swing")
 
     assert call_order == ["auto_resume", "halt_fetch", "auto_resume"]
-    mock_adv.assert_awaited_once_with("swing", intents)
+    mock_adv.assert_awaited_once_with(
+        "swing",
+        intents,
+        aligned_classifications=[],
+        structures=[],
+        eligible_signals=[],
+    )
     mock_exec.assert_awaited_once_with("swing", intents)
 
 

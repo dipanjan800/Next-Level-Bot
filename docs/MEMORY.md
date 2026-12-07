@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 8 — COMPLETE
-- Active Task: Pending Phase 9 Task 9.1 (LangGraph Advisory)
-- Last Completed Task: Task 8.3c (Wire _stage_risk)
-- Last Updated (UTC): 2026-12-07T14:58Z
+- Current Phase: Phase 9 — IN PROGRESS
+- Active Task: Pending Task 9.1b (LangGraph + LLM)
+- Last Completed Task: Task 9.1a (Template advisory)
+- Last Updated (UTC): 2026-12-07T15:46Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 9.1a Deterministic Template Advisory
+- Task 9.1a: Deterministic template advisory (`worker/advisory/template.py`, `worker/advisory/state.py`). Zero-refetch context passing (Option e) — `run_cycle` passes in-memory `aligned`/`passed_structures`/`eligible` to `_stage_advisory` via optional kwargs. `bear_view` always uses deterministic mode disclaimer (`BEAR_VIEW_TEMPLATE_DISCLAIMER`). Confidence 3-tier (`>0.8` high, `>=0.6` medium, `<0.6` low). Funding from authoritative `PositionIntent`/`EligibleSignal`. `save_advisory` fail-soft. No LLM yet (Phase 9.1b adds LangGraph).
+
 ### 2026-12-07 — Task 8.3c Wire _stage_risk & Cycle Auto-Resume — PHASE 8 COMPLETE
 - Task 8.3c: `_stage_risk` returns `list[PositionIntent]`, `auto_resume_check` runs BOTH in `run_cycle` (before `halt_check` — CRITICAL: allows auto-resume to actually execute) AND in `_stage_risk` (defensive + standalone-testable). DD breach calls `transition_to_halted_auto` and drops intents (`InvalidTransitionError`/DB error still drops). Empty intents logs `risk_skipped_no_intents` + `cycle_stage` (`stage="risk"`). `_stage_advisory`/`_stage_execution` accept `intents`. PHASE 8 (4/4) COMPLETE — full risk engine.
 
@@ -234,7 +237,7 @@
 - On dirty reconciliation during `RECOVERING`, stay in `RECOVERING` (never transition `RECOVERING -> HALTED_*`); log `reconciliation_failed_staying_recovering`.
 
 ## 6. Next Step
-- Phase 9 Task 9.1 — LangGraph Advisory (`bull`/`bear`/`risk` nodes). Advisory only, never executes. Wait for `'go'`.
+- Task 9.1b — LangGraph + OpenRouter + Ollama fallback. Advisory still doesn't influence execution. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

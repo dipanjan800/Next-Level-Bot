@@ -20,11 +20,14 @@ from shared.constants.reason_codes import ReasonCode
 from shared.constants.risk_limits import DEFAULT_EQUITY_INR, DEFAULT_STARTUP_SL_PCT
 from shared.logging_config import get_logger
 from shared.redis_client import get_redis
+from shared.schemas.advisory import Advisory
 from shared.schemas.aliases import Mode
 from shared.schemas.candle import Candle
 from shared.schemas.config_loader import load_strategy_config
 from shared.schemas.strategy_signal import StrategySignal
 from shared.schemas.structure import StructureState
+from worker.advisory.state import save_advisory
+from worker.advisory.template import build_template_advisory
 from worker.data.candle_buffer import get_default_buffer
 from worker.data.delta_ws import DEFAULT_SYMBOLS
 from worker.data.rest_client import get_default_rest_client
@@ -44,7 +47,7 @@ from worker.risk.kill_switch import (
     read_current_state,
     transition_to_halted_auto,
 )
-from worker.risk.models import EligibleSignal, PositionIntent
+from worker.risk.models import EligibleSignal, PortfolioRiskState, PositionIntent
 from worker.risk.portfolio_risk import check_portfolio_limits, compute_portfolio_risk_state
 from worker.risk.position_sizer import compute_position_size
 from worker.risk.startup_products import PRODUCT_REGISTRY
@@ -585,9 +588,51 @@ async def _stage_risk(
 async def _stage_advisory(
     mode: Mode,
     intents: list[PositionIntent],
-) -> None:
-    """Placeholder for Phase 9 LangGraph advisory evaluation."""
-    logger.info("cycle_stage", stage="advisory", mode=mode, intents_count=len(intents))
+    *,
+    aligned_classifications: Sequence[RegimeClassification] | None = None,
+    structures: Sequence[StructureState] | None = None,
+    eligible_signals: Sequence[EligibleSignal] | None = None,
+    risk_state: PortfolioRiskState | None = None,
+) -> list[Advisory]:
+    """Build and persist deterministic template advisories for approved intents."""
+    if not intents:
+        logger.info(
+            "cycle_stage",
+            stage="advisory",
+            mode=mode,
+            intents_count=0,
+            advisories_count=0,
+        )
+        return []
+
+    resolved_risk = risk_state
+    if resolved_risk is None:
+        resolved_risk = await compute_portfolio_risk_state()
+
+    regime_by_symbol = {c.symbol: c for c in (aligned_classifications or ())}
+    structure_by_symbol = {s.symbol: s for s in (structures or ())}
+    eligible_by_symbol = {e.product.symbol: e for e in (eligible_signals or ())}
+
+    advisories: list[Advisory] = []
+    for intent in intents:
+        advisory = build_template_advisory(
+            intent=intent,
+            regime=regime_by_symbol.get(intent.symbol),
+            structure=structure_by_symbol.get(intent.symbol),
+            eligible=eligible_by_symbol.get(intent.symbol),
+            risk_state=resolved_risk,
+        )
+        advisories.append(advisory)
+        await save_advisory(advisory)
+
+    logger.info(
+        "cycle_stage",
+        stage="advisory",
+        mode=mode,
+        intents_count=len(intents),
+        advisories_count=len(advisories),
+    )
+    return advisories
 
 
 async def _stage_execution(
@@ -640,7 +685,13 @@ async def run_cycle(mode: Mode) -> None:
         eligible = await _stage_eligibility(mode, signal_pairs, [])
         intents = await _stage_sizing(mode, eligible)
         approved = await _stage_risk(mode, intents)
-        await _stage_advisory(mode, approved)
+        await _stage_advisory(
+            mode,
+            approved,
+            aligned_classifications=aligned,
+            structures=passed_structures,
+            eligible_signals=eligible,
+        )
         await _stage_execution(mode, approved)
 
         logger.info("cycle_complete", mode=mode, outcome="COMPLETE")
