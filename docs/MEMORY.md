@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 5 — IN PROGRESS
-- Active Task: Pending Task 5.3 (Pre-Trade Gate)
-- Last Completed Task: Task 5.2 (Macro Blackout)
-- Last Updated (UTC): 2026-12-05T15:43Z
+- Active Task: Pending Task 5.3b (Pre-Trade Gate + Redis cache + 5m feed)
+- Last Completed Task: Task 5.3a (Candle buffer + Indicators)
+- Last Updated (UTC): 2026-12-05T15:54Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-05 — Task 5.3a Candle Buffer & Deterministic Pre-Trade Indicators
+- Decision: Task 5.3a: CandleBuffer (deque 300, same-ts upsert), indicators via ta + manual CI/RVOL. bb_width is FRACTIONAL (0.005 not 0.5). MIN_CANDLES = 100. All indicators fail-closed on NaN. ta is unmaintained (0.11.0, 2021) — flagged as risk; manual fallback noted.
+- Why: Provide O(1) bounded historical bar retention with live-tick upsert and verified non-NaN indicator calculation before adding Redis gate caching and cycle wiring in Task 5.3b.
+- Alternatives rejected: Appending duplicate same-timestamp WS ticks, using `bollinger_wband()` percentage output directly, or letting NaN comparisons pass gate checks.
+- Files affected: `pyproject.toml`, `.pre-commit-config.yaml`, `worker/data/candle_buffer.py`, `worker/gates/indicators.py`, `worker/tests/test_indicators.py`, `docs/MEMORY.md`
+- config_version before/after: `"v1"` (unchanged)
+
 ### 2026-12-05 — Task 5.2 Macro-Event Blackout Gate
 - Decision: Task 5.2: Static JSON macro calendar (config/macro_calendar.json) manually updated monthly. Regex keyword matching for CPI/FOMC/NFP. mtime_ns cache. Fails closed on missing/invalid config. Blackout window +/- 30 min.
 - Why: Keep macro event protection deterministic and immune to third-party web scraper / anti-bot failures while preserving clean mtime-based monthly hot reloads and fail-closed startup/cycle guarantees.
@@ -171,7 +178,7 @@
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
 
 ## 6. Next Step
-- Task 5.3 — Pre-Trade Gate (ADX, ATR, Choppiness, RVOL, BB Width). Wait for `'go'`.
+- Task 5.3b — Pre-trade gate + Redis cache + 5m feed. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

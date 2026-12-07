@@ -6,7 +6,7 @@ repos:
         args: [--fix]
       - id: ruff-format
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.13.0
+    rev: v2.4.1
     hooks:
       - id: mypy
         args: [--strict]
@@ -24,6 +24,9 @@ repos:
           - websockets>=12.0
           - httpx>=0.27.0
           - redis>=5.0.0
+          - pandas>=2.2.0
+          - pandas-stubs
+          - ta>=0.11.0
   - repo: https://github.com/Yelp/detect-secrets
     rev: v1.5.0
     hooks:
