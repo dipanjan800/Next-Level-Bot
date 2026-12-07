@@ -18,8 +18,11 @@ __all__ = [
     "MIN_SL_PCT",
     "MAX_SL_PCT",
     "PORTFOLIO_DD_MAX",
+    "PORTFOLIO_DD_MAX_DECIMAL",
     "DAILY_LOSS_PCT_MAX",
+    "DAILY_LOSS_PCT_MAX_DECIMAL",
     "WEEKLY_LOSS_PCT_MAX",
+    "WEEKLY_LOSS_PCT_MAX_DECIMAL",
     "LLM_CALLS_PER_DAY_MAX",
     "LLM_CALLS_PER_WEEK_MAX",
     "DEFAULT_EQUITY_INR",
@@ -48,8 +51,11 @@ LEVERAGE_MAX_DECIMAL: Final[Decimal] = Decimal("5")
 MIN_SL_PCT: Final[Decimal] = Decimal("0.001")
 MAX_SL_PCT: Final[Decimal] = Decimal("0.05")
 PORTFOLIO_DD_MAX: Final[float] = 0.15
+PORTFOLIO_DD_MAX_DECIMAL: Final[Decimal] = Decimal("0.15")
 DAILY_LOSS_PCT_MAX: Final[float] = 0.02
+DAILY_LOSS_PCT_MAX_DECIMAL: Final[Decimal] = Decimal("0.02")
 WEEKLY_LOSS_PCT_MAX: Final[float] = 0.05
+WEEKLY_LOSS_PCT_MAX_DECIMAL: Final[Decimal] = Decimal("0.05")
 LLM_CALLS_PER_DAY_MAX: Final[int] = 30
 LLM_CALLS_PER_WEEK_MAX: Final[int] = 180
 

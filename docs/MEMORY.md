@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 8 — IN PROGRESS
-- Active Task: Pending Task 8.3 (Kill-switch + portfolio limits)
-- Last Completed Task: Task 8.2 (Position sizer)
-- Last Updated (UTC): 2026-12-07T12:02Z
+- Active Task: Pending Task 8.3b (Kill-switch state machine)
+- Last Completed Task: Task 8.3a (Portfolio DD tracker)
+- Last Updated (UTC): 2026-12-07T12:55Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-07 — Task 8.3a Portfolio Drawdown Tracker & Peak Equity Persistence
+- Task 8.3a: Portfolio DD tracker. Hybrid DD (peak-based cumulative via `min(0, ...)`, PnL-based daily/weekly). Inclusive boundaries (`<= -limit`). `Decimal` throughout (`PORTFOLIO_DD_MAX_DECIMAL`, `DAILY_LOSS_PCT_MAX_DECIMAL`, `WEEKLY_LOSS_PCT_MAX_DECIMAL`). Migration `0003_peak_equity.sql` + `0003_rls_peak_equity.sql`. Precedence: `DRAWDOWN_LIMIT_15PCT` > `WEEKLY_LOSS_5PCT` > `DAILY_LOSS_2PCT`. `should_halt=False` for DD (halt only in 8.3b). DB read fail-closed, peak write fail-soft. Fees subtracted (`SUM(COALESCE(realized_pnl, 0) - fees)`).
+
 ### 2026-12-07 — Task 8.2 Kelly + ATR Contract-Risk Position Sizer
 - Task 8.2: Contract-risk sizing (`qty = risk_amount / per_contract_risk` after tick rounding). SL rounds AWAY from entry (conservative). Kelly half with `p=0.45` default. 2% cap + YAML 1.5% both bind. Post-rounding `actual_risk` assertion. Funding TP recomputed on real ATR `tp_pct` (authoritative — `8.1b-ii`'s `adjusted_tp_pct` is placeholder). PHASE 8 (2/3) DONE.
 
@@ -208,6 +211,7 @@
 - BTC may pass eligibility if ATR-based SL% is small (~1.8%). PRD's 'BTC disabled' was based on 5% SL assumption. Per-cycle check is authoritative.
 - `expected_hold_hours=24` for swing over-estimates funding cost by 1.5–3x (actual holds average 8–12h). Add empirical tracking post-dry-run to tune.
 - `8.1b-ii`'s `adjusted_tp_pct` is placeholder (uses `DEFAULT_STARTUP_SL_PCT`). `8.2` recomputes funding authoritatively on real ATR `tp_pct`. Never trust `eligible_signal.adjusted_tp_pct` for final sizing.
+- 13 tables now (12 + `peak_equity`). `trades` table contract: `realized_pnl` stores GROSS PnL (before fees), `fees` stores total fees. `portfolio_risk` computes net = `realized_pnl - fees`. Phase 10 MUST write GROSS into `realized_pnl` (never NET — would double-count fees).
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -217,9 +221,10 @@
 - `USDT_INR_RATE=85` hardcoded in `risk_limits.py`. Update manually if rate moves beyond ±3%. v2: fetch from Delta `/wallet` or external FX API.
 - Funding TP adjustment is direction-agnostic (`abs()`). Favorable funding (negative for long, positive for short) does NOT reduce TP in v1; direction-aware deferred to v2 (`FUNDING_COST_REJECTED` unused in v1).
 - Tick rounding: SL rounds AWAY from entry (conservative). TP rounds nearest. Bracket geometry re-verified post-rounding.
+- DD breaches block entries (`allowed=False`, `should_halt=False`). Kill-switch (8.3b) sets `should_halt=True` for system failures (`KILL_API_ERRORS`, `KILL_WS_DISCONNECT`, `KILL_LLM_TIMEOUT`, etc.). Do NOT conflate.
 
 ## 6. Next Step
-- Task 8.3 — Kill-switch + portfolio limits (DD caps, correlation re-check, halt state machine). HIGH RISK. Wait for `'go'`.
+- Task 8.3b — Kill-switch state machine (`NORMAL`/`HALTED_AUTO`/`RECOVERING`, DB persistence, 3 API errors / WS disconnect / LLM timeout triggers). HIGH RISK. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

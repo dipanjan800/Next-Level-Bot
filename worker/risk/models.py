@@ -17,7 +17,13 @@ from shared.constants.risk_limits import (
 from shared.schemas.aliases import Mode, UtcDatetime
 from shared.schemas.strategy_signal import StrategySignal
 
-__all__ = ["EligibleSignal", "PositionIntent", "ProductInfo"]
+__all__ = [
+    "EligibleSignal",
+    "PortfolioLimitVerdict",
+    "PortfolioRiskState",
+    "PositionIntent",
+    "ProductInfo",
+]
 
 
 class ProductInfo(BaseModel):
@@ -92,4 +98,41 @@ class PositionIntent(BaseModel):
             self.tp_price_usd < self.entry_price_usd < self.sl_price_usd
         ):
             raise ValueError("SHORT requires tp_price_usd < entry_price_usd < sl_price_usd")
+        return self
+
+
+class PortfolioRiskState(BaseModel):
+    """Snapshot of portfolio equity, peak drawdown, and IST daily/weekly PnL ratios."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    starting_equity_inr: Decimal = Field(gt=0)
+    current_equity_inr: Decimal
+    peak_equity_inr: Decimal = Field(gt=0)
+    cumulative_pnl_inr: Decimal
+    daily_pnl_inr: Decimal
+    weekly_pnl_inr: Decimal
+    cumulative_dd_pct: Decimal = Field(le=0)
+    daily_dd_pct: Decimal
+    weekly_dd_pct: Decimal
+    computed_at: UtcDatetime | datetime
+
+
+class PortfolioLimitVerdict(BaseModel):
+    """Portfolio drawdown check result; DD breaches block entries with should_halt=False."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    allowed: bool
+    should_halt: bool = False
+    reason_code: ReasonCode | None = None
+    detail: str
+    state: PortfolioRiskState | None = None
+
+    @model_validator(mode="after")
+    def _validate_verdict_consistency(self) -> Self:
+        if self.allowed and self.reason_code is not None:
+            raise ValueError("allowed=True requires reason_code=None")
+        if not self.allowed and self.reason_code is None:
+            raise ValueError("allowed=False requires a non-None reason_code")
         return self
