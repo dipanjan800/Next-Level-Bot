@@ -24,6 +24,7 @@ __all__ = [
     "AdvisoryGraphState",
     "LlmFn",
     "build_graph",
+    "build_risk_only_graph",
     "parse_risk_json",
 ]
 
@@ -86,20 +87,30 @@ def parse_risk_json(raw_text: str) -> dict[str, Any] | None:
     return None
 
 
+def _make_input_node(state: AdvisoryGraphState) -> dict[str, Any]:
+    """Assemble <TRADE_DATA> prompt from state for downstream advisory nodes."""
+    facts = build_facts_prompt(
+        intent=state["intent"],
+        regime=state.get("regime"),
+        structure=state.get("structure"),
+        eligible=state.get("eligible"),
+        risk_state=state.get("risk_state"),
+    )
+    return {"facts_prompt": facts}
+
+
+def _finalize_node(state: AdvisoryGraphState) -> dict[str, Any]:
+    _ = state
+    return {}
+
+
 def build_graph(
     llm_fn: LlmFn,
 ) -> CompiledStateGraph[AdvisoryGraphState, None, AdvisoryGraphState, AdvisoryGraphState]:
     """Compile sequential 5-node LangGraph DAG using an injected async LLM callable."""
 
     def input_node(state: AdvisoryGraphState) -> dict[str, Any]:
-        facts = build_facts_prompt(
-            intent=state["intent"],
-            regime=state.get("regime"),
-            structure=state.get("structure"),
-            eligible=state.get("eligible"),
-            risk_state=state.get("risk_state"),
-        )
-        return {"facts_prompt": facts}
+        return _make_input_node(state)
 
     async def bull_node(state: AdvisoryGraphState) -> dict[str, Any]:
         facts = state.get("facts_prompt", "")
@@ -127,8 +138,7 @@ def build_graph(
         return {"risk_response": raw_reply, "parsed_risk": parsed, "error": None}
 
     def finalize_node(state: AdvisoryGraphState) -> dict[str, Any]:
-        _ = state
-        return {}
+        return _finalize_node(state)
 
     graph = StateGraph(AdvisoryGraphState)
     graph.add_node("input", input_node, input_schema=AdvisoryGraphState)
@@ -141,6 +151,38 @@ def build_graph(
     graph.add_edge("input", "bull")
     graph.add_edge("bull", "bear")
     graph.add_edge("bear", "risk")
+    graph.add_edge("risk", "finalize")
+    graph.add_edge("finalize", END)
+
+    return graph.compile()
+
+
+def build_risk_only_graph(
+    llm_fn: LlmFn,
+) -> CompiledStateGraph[AdvisoryGraphState, None, AdvisoryGraphState, AdvisoryGraphState]:
+    """Compile 1-call LangGraph DAG (input -> risk -> finalize) for fast intraday review."""
+
+    def input_node(state: AdvisoryGraphState) -> dict[str, Any]:
+        return _make_input_node(state)
+
+    async def risk_node(state: AdvisoryGraphState) -> dict[str, Any]:
+        facts = state.get("facts_prompt", "")
+        raw_reply = await llm_fn(RISK_SYSTEM_PROMPT, facts)
+        parsed = parse_risk_json(raw_reply)
+        if parsed is None:
+            return {"risk_response": raw_reply, "parsed_risk": None, "error": "parse_failed"}
+        return {"risk_response": raw_reply, "parsed_risk": parsed, "error": None}
+
+    def finalize_node(state: AdvisoryGraphState) -> dict[str, Any]:
+        return _finalize_node(state)
+
+    graph = StateGraph(AdvisoryGraphState)
+    graph.add_node("input", input_node, input_schema=AdvisoryGraphState)
+    graph.add_node("risk", risk_node, input_schema=AdvisoryGraphState)
+    graph.add_node("finalize", finalize_node, input_schema=AdvisoryGraphState)
+
+    graph.add_edge(START, "input")
+    graph.add_edge("input", "risk")
     graph.add_edge("risk", "finalize")
     graph.add_edge("finalize", END)
 

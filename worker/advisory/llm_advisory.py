@@ -8,11 +8,16 @@ from typing import cast
 
 from shared.logging_config import get_logger
 from shared.schemas.advisory import Advisory
-from shared.schemas.aliases import AdvisoryDecision
+from shared.schemas.aliases import AdvisoryDecision, LLMProvider, Mode
 from shared.schemas.structure import StructureState
-from worker.advisory.graph import AdvisoryGraphState, build_graph, parse_risk_json
-from worker.advisory.openrouter import OpenRouterClient
+from worker.advisory.graph import (
+    AdvisoryGraphState,
+    build_graph,
+    build_risk_only_graph,
+    parse_risk_json,
+)
 from worker.advisory.prompts import PROMPT_VERSION, build_facts_prompt
+from worker.advisory.provider import LLMClient
 from worker.risk.models import EligibleSignal, PortfolioRiskState, PositionIntent
 from worker.strategy.regime import RegimeClassification
 
@@ -37,13 +42,21 @@ def _normalize_decision(raw: object) -> AdvisoryDecision:
 def assemble_advisory_from_state(
     state: AdvisoryGraphState,
     intent: PositionIntent,
+    provider_name: LLMProvider = "openrouter",
 ) -> Advisory | None:
-    """Build Advisory(provider='openrouter', fallback_used=False) or None on graph error."""
+    """Build Advisory with attributed provider and fallback_used=False, or None on error."""
     if state.get("error"):
         return None
 
-    bull = (state.get("bull_response") or "").strip()
-    bear = (state.get("bear_response") or "").strip()
+    raw_bull = state.get("bull_response")
+    raw_bear = state.get("bear_response")
+    if raw_bull is None and raw_bear is None:
+        bull_view = "Skipped (intraday risk-only mode)."
+        bear_view = "Skipped (intraday risk-only mode)."
+    else:
+        bull_view = (raw_bull or "").strip()[:_MAX_SECTION_LEN] or "No bull case produced."
+        bear_view = (raw_bear or "").strip()[:_MAX_SECTION_LEN] or "No bear case produced."
+
     risk_response = (state.get("risk_response") or "").strip()
 
     parsed_existing = state.get("parsed_risk")
@@ -93,11 +106,11 @@ def assemble_advisory_from_state(
         symbol=intent.symbol,
         mode=intent.mode,
         decision=decision,
-        bull_view=bull[:_MAX_SECTION_LEN] or "No bull case produced.",
-        bear_view=bear[:_MAX_SECTION_LEN] or "No bear case produced.",
+        bull_view=bull_view,
+        bear_view=bear_view,
         risk_note=risk_note,
         summary=summary,
-        provider="openrouter",
+        provider=provider_name,
         prompt_version=PROMPT_VERSION,
         fallback_used=False,
         config_version=intent.config_version,
@@ -111,11 +124,17 @@ async def generate_llm_advisory(
     structure: StructureState | None,
     eligible: EligibleSignal | None,
     risk_state: PortfolioRiskState | None,
-    llm_client: OpenRouterClient,
+    llm_client: LLMClient,
+    mode: Mode | None = None,
 ) -> Advisory | None:
-    """Execute sequential LangGraph DAG via OpenRouterClient; return None on any error."""
+    """Execute per-mode LangGraph DAG via LLMClient chain; return None on any error."""
+    effective_mode = mode if mode is not None else intent.mode
     try:
-        graph = build_graph(llm_fn=llm_client.complete)
+        graph = (
+            build_risk_only_graph(llm_fn=llm_client.complete)
+            if effective_mode == "intraday"
+            else build_graph(llm_fn=llm_client.complete)
+        )
         initial_state: AdvisoryGraphState = {
             "intent": intent,
             "regime": regime,
@@ -125,11 +144,15 @@ async def generate_llm_advisory(
             "facts_prompt": build_facts_prompt(intent, regime, structure, eligible, risk_state),
         }
         final_state = await graph.ainvoke(initial_state)
-        return assemble_advisory_from_state(cast(AdvisoryGraphState, final_state), intent)
+        return assemble_advisory_from_state(
+            cast(AdvisoryGraphState, final_state),
+            intent,
+            provider_name=llm_client.provider_name,
+        )
     except Exception as exc:
         logger.warning(
             "llm_advisory_failed",
-            mode=intent.mode,
+            mode=effective_mode,
             symbol=intent.symbol,
             error_type=type(exc).__name__,
             exc_info=True,

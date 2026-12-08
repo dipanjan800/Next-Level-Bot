@@ -28,8 +28,12 @@ from shared.schemas.candle import Candle
 from shared.schemas.config_loader import load_strategy_config
 from shared.schemas.strategy_signal import StrategySignal
 from shared.schemas.structure import StructureState
+from worker.advisory.health import on_llm_failure, on_llm_success
 from worker.advisory.llm_advisory import generate_llm_advisory
+from worker.advisory.ollama import OllamaClient
 from worker.advisory.openrouter import OpenRouterClient
+from worker.advisory.provider import ChainedLLMClient, LLMClient
+from worker.advisory.quota import check_and_increment_quota
 from worker.advisory.state import save_advisory
 from worker.advisory.template import build_template_advisory
 from worker.data.candle_buffer import get_default_buffer
@@ -589,6 +593,20 @@ async def _stage_risk(
     return intents
 
 
+_OLLAMA_MIN_BUDGET_SEC = 45.0
+_OLLAMA_INTRADAY_NUM_PREDICT = 200
+_OLLAMA_SWING_NUM_PREDICT = 600
+_ENV_PLACEHOLDER = "REPLACE_ME"
+
+
+def should_add_ollama(per_intent_timeout: float) -> bool:
+    """Return True iff remaining per-intent budget >= 45s and OLLAMA_HOST is explicitly set."""
+    if per_intent_timeout < _OLLAMA_MIN_BUDGET_SEC:
+        return False
+    ollama_host = os.environ.get("OLLAMA_HOST", "").strip()
+    return bool(ollama_host and ollama_host != _ENV_PLACEHOLDER)
+
+
 async def _stage_advisory(
     mode: Mode,
     intents: list[PositionIntent],
@@ -598,7 +616,7 @@ async def _stage_advisory(
     eligible_signals: Sequence[EligibleSignal] | None = None,
     risk_state: PortfolioRiskState | None = None,
 ) -> list[Advisory]:
-    """Route intraday/swing through LangGraph+OpenRouter and scalping/fallbacks through template."""
+    """Route scalping -> template, intraday -> 1-node, swing -> 3-node via OpenRouter+Ollama."""
     if not intents:
         logger.info(
             "cycle_stage",
@@ -615,20 +633,38 @@ async def _stage_advisory(
     if resolved_risk is None:
         resolved_risk = await compute_portfolio_risk_state()
 
-    api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-    use_llm = mode != "scalping" and api_key not in ("", "REPLACE_ME")
-    if not use_llm and mode != "scalping":
-        logger.debug("openrouter_key_missing", mode=mode)
+    per_intent_timeout = cfg.advisory.llm_budget_seconds / max(1, len(intents))
+    use_llm = mode != "scalping"
+    providers: list[LLMClient] = []
 
-    llm_client: OpenRouterClient | None = None
     if use_llm:
-        try:
-            llm_client = OpenRouterClient()
-        except RuntimeError:
-            logger.debug("openrouter_client_init_failed", mode=mode)
+        openrouter_token = os.environ.get("OPENROUTER_API_KEY", "").strip()
+        if openrouter_token and openrouter_token != _ENV_PLACEHOLDER:
+            try:
+                providers.append(OpenRouterClient())
+            except RuntimeError:
+                logger.debug("openrouter_client_init_failed", mode=mode)
+
+        if per_intent_timeout < _OLLAMA_MIN_BUDGET_SEC:
+            logger.debug(
+                "ollama_skipped_budget",
+                mode=mode,
+                per_intent_timeout=per_intent_timeout,
+            )
+        elif should_add_ollama(per_intent_timeout):
+            num_predict = (
+                _OLLAMA_INTRADAY_NUM_PREDICT if mode == "intraday" else _OLLAMA_SWING_NUM_PREDICT
+            )
+            providers.append(OllamaClient(num_predict=num_predict))
+        else:
+            logger.debug("ollama_not_configured", mode=mode)
+
+        if not providers:
+            logger.debug("openrouter_key_missing", mode=mode)
             use_llm = False
 
-    per_intent_timeout = cfg.advisory.llm_budget_seconds / max(1, len(intents))
+    chain = ChainedLLMClient(providers) if use_llm else None
+    calls_per_intent = 1 if mode == "intraday" else 3
 
     regime_by_symbol = {c.symbol: c for c in (aligned_classifications or ())}
     structure_by_symbol = {s.symbol: s for s in (structures or ())}
@@ -642,62 +678,83 @@ async def _stage_advisory(
             eligible = eligible_by_symbol.get(intent.symbol)
 
             advisory: Advisory | None = None
-            if use_llm and llm_client is not None:
-                started = datetime.now(UTC)
-                try:
-                    advisory = await asyncio.wait_for(
-                        generate_llm_advisory(
-                            intent=intent,
-                            regime=regime,
-                            structure=structure,
-                            eligible=eligible,
-                            risk_state=resolved_risk,
-                            llm_client=llm_client,
-                        ),
-                        timeout=per_intent_timeout,
-                    )
-                    duration_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
-                    if advisory is not None:
-                        logger.info(
-                            "llm_call",
-                            provider="openrouter",
+            if use_llm and chain is not None:
+                allowed, detail = await check_and_increment_quota(calls=calls_per_intent)
+                if not allowed:
+                    if detail == "redis_unavailable":
+                        logger.error(
+                            "REDIS_UNAVAILABLE_quota",
                             mode=mode,
                             symbol=intent.symbol,
-                            prompt_version="p1",
-                            duration_ms=duration_ms,
                         )
                     else:
+                        logger.warning(
+                            "LLM_QUOTA_EXCEEDED",
+                            mode=mode,
+                            symbol=intent.symbol,
+                            reason=detail,
+                        )
+                else:
+                    started = datetime.now(UTC)
+                    try:
+                        advisory = await asyncio.wait_for(
+                            generate_llm_advisory(
+                                intent=intent,
+                                regime=regime,
+                                structure=structure,
+                                eligible=eligible,
+                                risk_state=resolved_risk,
+                                llm_client=chain,
+                                mode=mode,
+                            ),
+                            timeout=per_intent_timeout,
+                        )
+                        duration_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
+                        if advisory is not None:
+                            await on_llm_success()
+                            logger.info(
+                                "llm_call",
+                                provider=advisory.provider,
+                                mode=mode,
+                                symbol=intent.symbol,
+                                prompt_version=advisory.prompt_version,
+                                duration_ms=duration_ms,
+                            )
+                        else:
+                            await on_llm_failure()
+                            logger.warning(
+                                "advisory_llm_fallback",
+                                mode=mode,
+                                symbol=intent.symbol,
+                                provider="deterministic_template",
+                                fallback_used=True,
+                                duration_ms=duration_ms,
+                            )
+                    except TimeoutError:
+                        duration_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
+                        await on_llm_failure()
+                        logger.warning(
+                            "LLM_CYCLE_OVERRUN",
+                            mode=mode,
+                            symbol=intent.symbol,
+                            budget_sec=cfg.advisory.llm_budget_seconds,
+                            per_intent_timeout=per_intent_timeout,
+                            duration_ms=duration_ms,
+                        )
+                        advisory = None
+                    except Exception as exc:
+                        duration_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
+                        await on_llm_failure()
                         logger.warning(
                             "advisory_llm_fallback",
                             mode=mode,
                             symbol=intent.symbol,
+                            error_type=type(exc).__name__,
                             provider="deterministic_template",
                             fallback_used=True,
                             duration_ms=duration_ms,
                         )
-                except TimeoutError:
-                    duration_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
-                    logger.warning(
-                        "LLM_CYCLE_OVERRUN",
-                        mode=mode,
-                        symbol=intent.symbol,
-                        budget_sec=cfg.advisory.llm_budget_seconds,
-                        per_intent_timeout=per_intent_timeout,
-                        duration_ms=duration_ms,
-                    )
-                    advisory = None
-                except Exception as exc:
-                    duration_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
-                    logger.warning(
-                        "advisory_llm_fallback",
-                        mode=mode,
-                        symbol=intent.symbol,
-                        error_type=type(exc).__name__,
-                        provider="deterministic_template",
-                        fallback_used=True,
-                        duration_ms=duration_ms,
-                    )
-                    advisory = None
+                        advisory = None
 
             if advisory is None:
                 advisory = build_template_advisory(
@@ -711,11 +768,11 @@ async def _stage_advisory(
             advisories.append(advisory)
             await save_advisory(advisory)
     finally:
-        if llm_client is not None:
+        if chain is not None:
             try:
-                await llm_client.aclose()
+                await chain.aclose()
             except Exception:
-                logger.warning("llm_client_aclose_failed", mode=mode, exc_info=True)
+                logger.warning("chain_aclose_failed", mode=mode, exc_info=True)
 
     logger.info(
         "cycle_stage",

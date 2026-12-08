@@ -6,7 +6,13 @@ from worker.advisory.failure_counter import (
     record_success,
     reset_counter,
 )
-from worker.advisory.graph import AdvisoryGraphState, LlmFn, build_graph, parse_risk_json
+from worker.advisory.graph import (
+    AdvisoryGraphState,
+    LlmFn,
+    build_graph,
+    build_risk_only_graph,
+    parse_risk_json,
+)
 from worker.advisory.health import (
     KILL_LLM_TIMEOUT_THRESHOLD,
     on_llm_failure,
@@ -42,6 +48,7 @@ __all__ = [
     "assemble_advisory_from_state",
     "build_facts_prompt",
     "build_graph",
+    "build_risk_only_graph",
     "build_template_advisory",
     "check_and_increment_quota",
     "generate_llm_advisory",

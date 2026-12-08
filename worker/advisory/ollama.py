@@ -43,6 +43,7 @@ class OllamaClient(LLMClient):
         model: str | None = None,
         http_client: httpx.AsyncClient | None = None,
         timeout_sec: float = DEFAULT_TIMEOUT_SEC,
+        num_predict: int | None = None,
     ) -> None:
         raw_host = host if host is not None else os.environ.get("OLLAMA_HOST", "").strip()
         self._host = (raw_host or DEFAULT_OLLAMA_HOST).rstrip("/")
@@ -59,6 +60,14 @@ class OllamaClient(LLMClient):
             http_client if http_client is not None else httpx.AsyncClient(timeout=timeout_sec)
         )
         self._timeout_sec = timeout_sec
+
+        if num_predict is not None:
+            self._num_predict = num_predict
+        else:
+            raw_predict = os.environ.get("OLLAMA_NUM_PREDICT", "").strip()
+            self._num_predict = int(raw_predict) if raw_predict else DEFAULT_MAX_TOKENS
+        if self._num_predict <= 0:
+            raise ValueError("num_predict must be > 0")
 
     @property
     def provider_name(self) -> LLMProvider:
@@ -77,7 +86,7 @@ class OllamaClient(LLMClient):
             "stream": False,
             "options": {
                 "temperature": _TEMPERATURE,
-                "num_predict": DEFAULT_MAX_TOKENS,
+                "num_predict": self._num_predict,
             },
         }
 

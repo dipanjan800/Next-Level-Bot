@@ -271,6 +271,7 @@ async def test_stage_advisory_builds_per_intent_and_passes_kwargs(
 ) -> None:
     """_stage_advisory matches optional context kwargs by symbol and persists per intent."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    monkeypatch.setenv("OLLAMA_HOST", "")
     btc_intent = _make_intent(symbol="BTCUSD")
     eth_intent = _make_intent(symbol="ETHUSD", entry="3000", sl="2900", tp="3200")
     btc_regime = _make_regime(symbol="BTCUSD")
@@ -309,6 +310,7 @@ async def test_stage_advisory_empty_intents_no_db_write(
 ) -> None:
     """Empty approved intents skips both compute_portfolio_risk_state and save_advisory."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    monkeypatch.setenv("OLLAMA_HOST", "")
     with (
         patch("worker.cycle.save_advisory", AsyncMock()) as mock_save,
         patch("worker.cycle.compute_portfolio_risk_state", AsyncMock()) as mock_risk_fetch,

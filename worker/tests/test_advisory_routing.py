@@ -100,15 +100,19 @@ async def test_scalping_always_uses_template(monkeypatch: pytest.MonkeyPatch) ->
 async def test_intraday_uses_llm_when_key_present(monkeypatch: pytest.MonkeyPatch) -> None:
     """Intraday invokes generate_llm_advisory, logs llm_call, saves row, and closes client."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-or-key")
+    monkeypatch.setenv("OLLAMA_HOST", "")
     buf = io.StringIO()
     configure_logging(json_format=True, stream=buf)
     mock_client = MagicMock()
+    mock_client.provider_name = "openrouter"
     mock_client.aclose = AsyncMock()
     llm_adv = _llm_advisory("intraday")
 
     with (
         patch("worker.cycle.OpenRouterClient", return_value=mock_client),
+        patch("worker.cycle.check_and_increment_quota", AsyncMock(return_value=(True, "ok"))),
         patch("worker.cycle.generate_llm_advisory", AsyncMock(return_value=llm_adv)),
+        patch("worker.cycle.on_llm_success", AsyncMock()),
         patch("worker.cycle.save_advisory", AsyncMock()) as mock_save,
     ):
         advisories = await _stage_advisory(
@@ -127,13 +131,17 @@ async def test_intraday_uses_llm_when_key_present(monkeypatch: pytest.MonkeyPatc
 async def test_swing_uses_llm_when_key_present(monkeypatch: pytest.MonkeyPatch) -> None:
     """Swing routes through LangGraph+OpenRouter when key is present."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-or-key")
+    monkeypatch.setenv("OLLAMA_HOST", "")
     mock_client = MagicMock()
+    mock_client.provider_name = "openrouter"
     mock_client.aclose = AsyncMock()
     llm_adv = _llm_advisory("swing")
 
     with (
         patch("worker.cycle.OpenRouterClient", return_value=mock_client),
+        patch("worker.cycle.check_and_increment_quota", AsyncMock(return_value=(True, "ok"))),
         patch("worker.cycle.generate_llm_advisory", AsyncMock(return_value=llm_adv)),
+        patch("worker.cycle.on_llm_success", AsyncMock()),
         patch("worker.cycle.save_advisory", AsyncMock()) as mock_save,
     ):
         advisories = await _stage_advisory("swing", [_intent("swing")], risk_state=_risk_state())
@@ -149,15 +157,19 @@ async def test_intraday_falls_back_when_llm_returns_none_or_raises(
 ) -> None:
     """None or unexpected exception from generate_llm_advisory falls back to template."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-or-key")
+    monkeypatch.setenv("OLLAMA_HOST", "")
     buf = io.StringIO()
     configure_logging(json_format=True, stream=buf)
     mock_client = MagicMock()
+    mock_client.provider_name = "openrouter"
     mock_client.aclose = AsyncMock()
 
     for side_effect in ([None], RuntimeError("boom")):
         with (
             patch("worker.cycle.OpenRouterClient", return_value=mock_client),
+            patch("worker.cycle.check_and_increment_quota", AsyncMock(return_value=(True, "ok"))),
             patch("worker.cycle.generate_llm_advisory", AsyncMock(side_effect=side_effect)),
+            patch("worker.cycle.on_llm_failure", AsyncMock()),
             patch("worker.cycle.save_advisory", AsyncMock()) as mock_save,
         ):
             advisories = await _stage_advisory(
@@ -174,9 +186,11 @@ async def test_intraday_falls_back_when_llm_returns_none_or_raises(
 async def test_intraday_timeout_logs_llm_cycle_overrun(monkeypatch: pytest.MonkeyPatch) -> None:
     """Timeout during per-intent LLM budget emits LLM_CYCLE_OVERRUN and falls back cleanly."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-or-key")
+    monkeypatch.setenv("OLLAMA_HOST", "")
     buf = io.StringIO()
     configure_logging(json_format=True, stream=buf)
     mock_client = MagicMock()
+    mock_client.provider_name = "openrouter"
     mock_client.aclose = AsyncMock()
 
     async def _slow_llm(**_kwargs: object) -> Advisory | None:
@@ -185,7 +199,9 @@ async def test_intraday_timeout_logs_llm_cycle_overrun(monkeypatch: pytest.Monke
 
     with (
         patch("worker.cycle.OpenRouterClient", return_value=mock_client),
+        patch("worker.cycle.check_and_increment_quota", AsyncMock(return_value=(True, "ok"))),
         patch("worker.cycle.generate_llm_advisory", side_effect=_slow_llm),
+        patch("worker.cycle.on_llm_failure", AsyncMock()),
         patch("worker.cycle.save_advisory", AsyncMock()) as mock_save,
         patch(
             "worker.cycle.load_strategy_config",
@@ -206,8 +222,9 @@ async def test_intraday_timeout_logs_llm_cycle_overrun(monkeypatch: pytest.Monke
 async def test_llm_missing_key_uses_template_at_debug_log_level(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Missing OPENROUTER_API_KEY skips LLM quietly (debug log) and saves template."""
+    """Missing OPENROUTER_API_KEY and OLLAMA_HOST skips LLM quietly and saves template."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    monkeypatch.setenv("OLLAMA_HOST", "")
     buf = io.StringIO()
     configure_logging(json_format=True, level=logging.INFO, stream=buf)
 

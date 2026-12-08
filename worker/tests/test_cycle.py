@@ -87,7 +87,7 @@ def _gate_pass_context() -> Iterator[None]:
             patch("worker.cycle.evaluate_with_guards", new=AsyncMock(return_value=sample_signal))
         )
         stack.enter_context(patch("worker.cycle.get_default_rest_client", return_value=None))
-        stack.enter_context(patch.dict("os.environ", {"OPENROUTER_API_KEY": ""}))
+        stack.enter_context(patch.dict("os.environ", {"OPENROUTER_API_KEY": "", "OLLAMA_HOST": ""}))
         stack.enter_context(patch("worker.cycle.save_advisory", new=AsyncMock(return_value=None)))
         stack.enter_context(patch("worker.cycle.compute_indicators", return_value={"atr": 50.0}))
         stack.enter_context(
