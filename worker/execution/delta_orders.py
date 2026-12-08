@@ -193,17 +193,48 @@ class DeltaOrderClient:
             )
         return data
 
-    async def set_leverage(self, product_id: int, leverage: int | Decimal) -> None:
-        """Set target order leverage on Delta before order submission (fail-closed)."""
+    async def set_leverage(
+        self,
+        product_id: int,
+        leverage: int | Decimal,
+        *,
+        slider_values: Sequence[int] | None = None,
+        symbol: str | None = None,
+    ) -> None:
+        """Set target order leverage on Delta before order submission (fail-closed).
+
+        Production callers MUST pass ``slider_values`` (from ProductInfo) so fractional
+        or non-step leverages floor safely onto valid exchange slider values.
+        """
         if product_id <= 0:
             raise BracketExecutionError(reason="invalid_product_id")
         if leverage <= 0:
             raise BracketExecutionError(reason="invalid_leverage")
 
+        target_leverage: int | Decimal = leverage
+        if slider_values is None:
+            logger.warning(
+                "set_leverage_called_without_sliders",
+                product_id=product_id,
+                symbol=symbol,
+                leverage=str(leverage),
+            )
+        else:
+            snapped = snap_leverage(Decimal(leverage), slider_values)
+            if Decimal(snapped) != Decimal(leverage):
+                logger.info(
+                    "leverage_snapped",
+                    symbol=symbol,
+                    product_id=product_id,
+                    original=str(leverage),
+                    snapped=snapped,
+                )
+            target_leverage = snapped
+
         path = f"/v2/products/{product_id}/orders/leverage"
         await self._post_signed(
             path,
-            {"leverage": str(leverage)},
+            {"leverage": str(target_leverage)},
             scope=f"product_{product_id}_leverage",
         )
 
@@ -216,8 +247,12 @@ class DeltaOrderClient:
         time_in_force: str = "ioc",
     ) -> OrderResult:
         """Snap leverage to exchange slider steps, sync leverage, then place bracket order."""
-        snapped = snap_leverage(intent.leverage, product.leverage_slider_values)
-        await self.set_leverage(product.product_id, snapped)
+        await self.set_leverage(
+            product.product_id,
+            intent.leverage,
+            slider_values=product.leverage_slider_values,
+            symbol=product.symbol,
+        )
 
         body: dict[str, Any] = {
             "product_id": product.product_id,

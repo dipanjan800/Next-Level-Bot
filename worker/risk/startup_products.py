@@ -114,8 +114,10 @@ def _parse_product(raw: dict[str, Any]) -> ProductInfo:
         slider_values = parsed_slider
     elif "leverage_slider_values" in fallback:
         slider_values = tuple(int(v) for v in fallback["leverage_slider_values"])
+        fallback_fields.append("leverage_slider_values")
     else:
         slider_values = (1,)
+        fallback_fields.append("leverage_slider_values")
 
     if fallback_fields:
         logger.warning(

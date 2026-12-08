@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 10 — IN PROGRESS (1/4)
+- Current Phase: Phase 10 — IN PROGRESS (1.5/4)
 - Active Task: Pending Task 10.2 (Fill detection)
-- Last Completed Task: Task 10.1 (Bracket order submission)
-- Last Updated (UTC): 2026-12-08T06:20Z
+- Last Completed Task: Task 10.1b (Leverage snap logging & Phase 15 prerequisite checklists)
+- Last Updated (UTC): 2026-12-08T15:25Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,11 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-08 — Task 10.1b Leverage Snap Guard & Phase 15 Manual Verification Prerequisites
+- **`set_leverage()` slider ownership (`worker/execution/delta_orders.py`):** Moved `snap_leverage` inside `DeltaOrderClient.set_leverage(..., *, slider_values=None, symbol=None)` so any direct caller or `place_bracket_order()` gets floored leverage (`<= intent.leverage`). Logs `INFO "leverage_snapped"` (`original`, `snapped`) only when snapping changes the value; logs `WARNING "set_leverage_called_without_sliders"` (non-raising guard) if `slider_values` is omitted.
+- **Fallback telemetry (`worker/risk/startup_products.py`):** Added `"leverage_slider_values"` to `fallback_fields` when `ui_config.leverage_slider_values` is absent in raw `/v2/products` payloads so `using_fallback_product_meta` reports all substituted fields.
+- **Phase 15 dry-run safety prerequisites:** Documented manual live-credential demo verification gates for bracket atomicity (`ui_config.show_bracket_orders: false`) and `min_trade_size = 1`, plus a 6-step `LIVE_PRODUCT_FALLBACKS` update procedure in Section 4.
+
 ### 2026-12-08 — Task 10.1 Delta Bracket Order Submission & Product Fallback Fix
 - **Option B (custom async `httpx` + `pyotp`):** Direct REST client (`worker/execution/delta_orders.py`) over `freqtrade-delta-exchange` avoids pulling in Freqtrade/CCXT runner dependencies and preserves `mypy --strict`, `DeltaRateLimiter`, and strict zero-retry order submission.
 - **Atomic bracket & IOC:** Single `POST /v2/orders` sends `limit_order` at `intent.entry_price_usd` (`time_in_force="ioc"`), `bracket_stop_loss_price`, `bracket_take_profit_price`, and `bracket_stop_trigger_method="mark_price"`. Syntactic `ioc` support confirmed in Delta docs; live demo order test deferred until demo API keys replace `PLACEHOLDER`.
@@ -259,6 +264,9 @@
 - Ollama is opt-in via `OLLAMA_HOST` env (`should_add_ollama` also requires `per_intent_timeout >= 45`). Tests running `_stage_advisory` must explicitly pin `OLLAMA_HOST=""` alongside `OPENROUTER_API_KEY=""`; Phase 15 dry-run must install Ollama, pull `llama3.2:3b`, and set `OLLAMA_HOST`.
 - Quota counts individual LLM calls (`swing` 3-node graph = `3` calls, `intraday` 1-node graph = `1` call; daily limit `30`). Quota-exceeded and Redis-unavailable at quota-check are NOT LLM failures — they log `LLM_QUOTA_EXCEEDED` / `REDIS_UNAVAILABLE_quota` and fall back to template WITHOUT incrementing `KILL_LLM_TIMEOUT` counter.
 - `ProductInfo` now requires `product_id: int` (`gt=0`). Both live and demo `/v2/products` return `null` for `min_trade_size` and `max_leverage`, handled via `LIVE_PRODUCT_FALLBACKS` (`BTCUSD`: `id=27` live / `84` demo, `max_leverage=200`; `ETHUSD`: `id=3136` live / `1699` demo, `max_leverage=200`; `PAXGUSD`: `id=123006` live / `169532` demo, `max_leverage=100`; `min_trade_size=1`). Phase 15 dry-run: verify live/demo `/v2/products` metadata + test IOC bracket execution with real demo API keys (fallback to `gtc` + stale cleanup in Task 10.3 if IOC causes unwanted immediate cancellations). Phase 10.2: fill detection via `GET /v2/orders/{id}` poll or WebSocket.
+- **PHASE 15 PREREQUISITE — Bracket Atomicity Manual Check:** With real `DELTA_ENV=demo` credentials (not `PLACEHOLDER`), place ONE test bracket order (`size=min_trade_size` + SL/TP) and verify: (1) `POST /v2/orders` response includes attached bracket fields / `bracket_order`, (2) `GET /v2/orders/{id}` returns `bracket_stop_loss_price` & `bracket_take_profit_price`, and (3) `ui_config.show_bracket_orders: false` in `/v2/products` does NOT block API brackets (UI-only flag). If brackets fail or are ignored: STOP Phase 15 and redesign execution as entry + separate parent-linked SL/TP orders (3 calls). Cannot be automated in unit tests (needs real credentials).
+- **PHASE 15 PREREQUISITE — `min_trade_size` Manual Check:** Place 1 small test order (`size=1`) on `BTCUSD`, `ETHUSD`, and `PAXGUSD` on `DELTA_ENV=demo`. If any symbol rejects on minimum lot size, capture exact error (`min_trade_size`) and run the 6-step fallback update below before Phase 15.
+- **`LIVE_PRODUCT_FALLBACKS` Update Procedure (6 steps):** (1) Place `size=1` demo test orders on `BTCUSD`, `ETHUSD`, `PAXGUSD` under `DELTA_ENV=demo`; (2) Record exact exchange rejection message (`min_trade_size` / `leverage` / `lot_size`); (3) Query live/demo `GET /v2/products` to cross-check `id`, `tick_size`, `contract_value`, `initial_margin`, and `ui_config.leverage_slider_values`; (4) Update `LIVE_PRODUCT_FALLBACKS` in `worker/risk/startup_products.py`; (5) Update `worker/tests/test_products_startup.py` assertions and run `pre-commit` + `scripts/verify.sh`; (6) Re-run the demo smoke order to confirm `200 OK` and log verified specs in `docs/MEMORY.md`.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -277,7 +285,7 @@
 - **Advisory PRD deviation:** v1 logs `advisory.decision` in `_stage_execution` but does not block execution. Reason: template fallback always emits `TRADE`, so blocking on `NO_TRADE` would invert safety during LLM outages. Reconsider gating in v2 after Phase 15 measures LLM predictive value.
 
 ## 6. Next Step
-- Phase 10.2 — Fill detection. Wait for 'go'.
+- Phase 10 Task 10.2 — Fill detection (`worker/execution/`). Wait for 'go'.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

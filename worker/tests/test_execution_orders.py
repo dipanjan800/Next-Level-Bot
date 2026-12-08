@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import logging
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
@@ -15,6 +17,7 @@ import httpx
 import pytest
 
 from shared.constants.reason_codes import ReasonCode
+from shared.logging_config import configure_logging
 from shared.redis_client import DeltaRateLimiter
 from shared.schemas.advisory import Advisory
 from worker.cycle import _stage_execution
@@ -159,14 +162,93 @@ async def test_set_leverage_called_before_order() -> None:
     assert res.broker_order_id == 9901
 
 
-def test_snap_leverage_floors_to_valid_slider_steps() -> None:
-    """snap_leverage floors fractional/non-slider leverage downward to prevent over-leverage."""
+def test_snap_to_nearest_floor() -> None:
+    """snap_leverage floors fractional/non-slider leverage down to prevent over-leverage."""
     btc_live = [1, 10, 25, 50, 100, 150, 200]
     eth_live = [1, 2, 5, 10, 25, 50, 100, 200]
-    assert snap_leverage(Decimal("2.5"), eth_live) == 2
-    assert snap_leverage(Decimal("5"), eth_live) == 5
     assert snap_leverage(Decimal("2.5"), btc_live) == 1
-    assert snap_leverage(Decimal("0.4"), eth_live) == 1
+    assert snap_leverage(Decimal("12"), btc_live) == 10
+    assert snap_leverage(Decimal("2.5"), eth_live) == 2
+
+
+def test_snap_below_1_returns_min_1() -> None:
+    """Leverages below the lowest slider step clamp safely to minimum (1x)."""
+    assert snap_leverage(Decimal("0.72"), [1, 10, 25, 50]) == 1
+    assert snap_leverage(Decimal("0.4"), [1, 2, 5, 10]) == 1
+
+
+async def test_snap_exact_match_unchanged() -> None:
+    """Exact slider match sends value unchanged and does NOT emit leverage_snapped log."""
+    buf = io.StringIO()
+    configure_logging(json_format=True, level=logging.INFO, stream=buf)
+    sent: list[dict[str, Any]] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content.decode()))
+        return httpx.Response(200, json={"success": True})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as http:
+        client = DeltaOrderClient("https://cdn-ind.testnet.deltaex.org", "k", "s", http_client=http)
+        await client.set_leverage(
+            1699,
+            Decimal("5"),
+            slider_values=[1, 2, 5, 10, 25],
+            symbol="ETHUSD",
+        )
+
+    assert sent == [{"leverage": "5"}]
+    logs = [json.loads(line) for line in buf.getvalue().strip().splitlines() if line.strip()]
+    assert not any(entry.get("event") == "leverage_snapped" for entry in logs)
+
+
+async def test_set_leverage_uses_snapped_value() -> None:
+    """set_leverage snaps down via slider_values and emits INFO leverage_snapped log."""
+    buf = io.StringIO()
+    configure_logging(json_format=True, level=logging.INFO, stream=buf)
+    sent: list[dict[str, Any]] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content.decode()))
+        return httpx.Response(200, json={"success": True})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as http:
+        client = DeltaOrderClient("https://cdn-ind.testnet.deltaex.org", "k", "s", http_client=http)
+        await client.set_leverage(
+            1699,
+            Decimal("2.5"),
+            slider_values=[1, 2, 5, 10, 25],
+            symbol="ETHUSD",
+        )
+
+    assert sent == [{"leverage": "2"}]
+    logs = [json.loads(line) for line in buf.getvalue().strip().splitlines() if line.strip()]
+    snapped_logs = [e for e in logs if e.get("event") == "leverage_snapped"]
+    assert len(snapped_logs) == 1
+    assert snapped_logs[0]["level"] == "info"
+    assert snapped_logs[0]["original"] == "2.5"
+    assert snapped_logs[0]["snapped"] == 2
+    assert snapped_logs[0]["symbol"] == "ETHUSD"
+
+
+async def test_set_leverage_without_sliders_logs_warning() -> None:
+    """Calling set_leverage without slider_values logs WARNING (does not raise)."""
+    buf = io.StringIO()
+    configure_logging(json_format=True, level=logging.WARNING, stream=buf)
+    sent: list[dict[str, Any]] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content.decode()))
+        return httpx.Response(200, json={"success": True})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as http:
+        client = DeltaOrderClient("https://cdn-ind.testnet.deltaex.org", "k", "s", http_client=http)
+        await client.set_leverage(1699, Decimal("2.5"), symbol="ETHUSD")
+
+    assert sent == [{"leverage": "2.5"}]
+    logs = [json.loads(line) for line in buf.getvalue().strip().splitlines() if line.strip()]
+    warn_logs = [e for e in logs if e.get("event") == "set_leverage_called_without_sliders"]
+    assert len(warn_logs) == 1
+    assert warn_logs[0]["level"] == "warning"
 
 
 async def test_place_bracket_order_success() -> None:
