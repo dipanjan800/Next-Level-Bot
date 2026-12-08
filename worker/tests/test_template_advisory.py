@@ -98,6 +98,7 @@ def _make_eligible(*, symbol: str = "BTCUSD", funding_rate: str = "0.0008") -> E
             ts_utc=ts,
         ),
         product=ProductInfo(
+            product_id=27,
             symbol=symbol,
             contract_value=Decimal("0.001"),
             min_trade_size=1,

@@ -30,6 +30,7 @@ repos:
           - pyvsmc>=0.3.7
           - langgraph>=1.2.0
           - fakeredis[lua]>=2.20.0
+          - pyotp>=2.9.0
   - repo: https://github.com/Yelp/detect-secrets
     rev: v1.5.0
     hooks:

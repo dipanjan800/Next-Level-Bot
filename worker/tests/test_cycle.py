@@ -16,6 +16,7 @@ from shared.logging_config import configure_logging
 from shared.schemas.candle import Candle
 from shared.schemas.strategy_signal import StrategySignal
 from worker.cycle import run_cycle
+from worker.execution.models import OrderResult
 from worker.main import make_cycle_fn
 from worker.risk.models import HaltStateSnapshot, PortfolioRiskState, ProductInfo
 from worker.strategy.regime import RegimeClassification
@@ -129,6 +130,7 @@ def _gate_pass_context() -> Iterator[None]:
                 "worker.cycle.PRODUCT_REGISTRY",
                 {
                     "ETHUSD": ProductInfo(
+                        product_id=1699,
                         symbol="ETHUSD",
                         contract_value=Decimal("0.01"),
                         min_trade_size=1,
@@ -137,6 +139,27 @@ def _gate_pass_context() -> Iterator[None]:
                     )
                 },
             )
+        )
+        mock_order_result = OrderResult(
+            client_order_id="a" * 32,
+            broker_order_id=101,
+            symbol="ETHUSD",
+            side="LONG",
+            qty=1,
+            status="submitted",
+            raw_state="open",
+            submitted_at=sample_structure.ts_utc,
+            error_detail=None,
+        )
+        mock_delta = MagicMock()
+        mock_delta.place_bracket_order = AsyncMock(return_value=mock_order_result)
+        stack.enter_context(patch("worker.cycle.get_default_delta_client", return_value=mock_delta))
+        stack.enter_context(
+            patch("worker.cycle.is_client_order_id_used", new=AsyncMock(return_value=False))
+        )
+        stack.enter_context(patch("worker.cycle.execute", new=AsyncMock(return_value="INSERT 0 1")))
+        stack.enter_context(
+            patch("worker.cycle.record_order_success", new=AsyncMock(return_value=None))
         )
         yield
 
@@ -269,7 +292,7 @@ async def test_cycle_logs_trace_id() -> None:
         structlog.contextvars.clear_contextvars()
 
     logs = _parse_json_logs(buf)
-    assert len(logs) == 14
+    assert len(logs) == 16
     assert all(entry.get("trace_id") == "trace_abc_123" for entry in logs)
 
 

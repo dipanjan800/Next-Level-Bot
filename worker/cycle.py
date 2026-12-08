@@ -39,7 +39,17 @@ from worker.advisory.template import build_template_advisory
 from worker.data.candle_buffer import get_default_buffer
 from worker.data.delta_ws import DEFAULT_SYMBOLS
 from worker.data.rest_client import get_default_rest_client
-from worker.db import fetch_one
+from worker.db import execute, fetch_one
+from worker.execution import (
+    KILL_API_ERRORS_THRESHOLD,
+    BracketExecutionError,
+    OrderResult,
+    compute_client_order_id,
+    get_default_delta_client,
+    is_client_order_id_used,
+    record_order_failure,
+    record_order_success,
+)
 from worker.gates.data_quality import DataQualityError, check_data_quality
 from worker.gates.gate_cache import compute_gate_cache_ttl, get_cached_gate, set_cached_gate
 from worker.gates.indicators import MIN_CANDLES_FOR_INDICATORS, compute_indicators
@@ -69,6 +79,25 @@ from worker.strategy.structure_state import save_structure_snapshot
 __all__ = ["SYSTEM_STATE_SINGLETON_ID", "run_cycle"]
 
 _SQL_HALT_CHECK = "SELECT trading_halted, halt_reason FROM system_state WHERE id = $1"
+_SQL_INSERT_TRADE = """
+INSERT INTO trades (
+    client_order_id,
+    symbol,
+    mode,
+    side,
+    qty,
+    entry_price,
+    sl_price,
+    tp_price,
+    leverage,
+    status,
+    broker_order_id,
+    config_version,
+    opened_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, 'OPEN', $10, $11, $12
+)
+"""
 
 _PLACEHOLDER_SYMBOL = "ETHUSD"
 _PLACEHOLDER_OPEN = 3000.0
@@ -788,14 +817,132 @@ async def _stage_advisory(
 async def _stage_execution(
     mode: Mode,
     intents: list[PositionIntent],
-) -> None:
-    """Placeholder for Phase 10 Delta bracket order execution."""
-    logger.info("cycle_stage", stage="execution", mode=mode, intents_count=len(intents))
+    *,
+    cycle_ts: datetime | None = None,
+    advisories: list[Advisory] | None = None,
+) -> list[OrderResult]:
+    """Submit approved intents as atomic Delta bracket orders and record OPEN trades."""
+    if not intents:
+        logger.info("cycle_stage", stage="execution", mode=mode, intents_count=0, orders_count=0)
+        return []
+
+    halt_snapshot = await read_current_state()
+    if halt_snapshot.state != KillSwitchState.NORMAL:
+        logger.warning(
+            "execution_blocked_by_halt",
+            mode=mode,
+            state=halt_snapshot.state,
+        )
+        logger.info(
+            "cycle_stage",
+            stage="execution",
+            mode=mode,
+            intents_count=len(intents),
+            orders_count=0,
+        )
+        return []
+
+    delta_client = get_default_delta_client()
+    if delta_client is None:
+        logger.error("execution_client_missing", mode=mode)
+        logger.info(
+            "cycle_stage",
+            stage="execution",
+            mode=mode,
+            intents_count=len(intents),
+            orders_count=0,
+        )
+        return []
+
+    advisory_by_symbol = {adv.symbol: adv for adv in (advisories or [])}
+    resolved_ts = cycle_ts if cycle_ts is not None else datetime.now(UTC)
+    results: list[OrderResult] = []
+
+    for intent in intents:
+        adv = advisory_by_symbol.get(intent.symbol)
+        if adv is not None:
+            logger.info(
+                "pre_execution_advisory",
+                symbol=intent.symbol,
+                mode=mode,
+                advisory_decision=adv.decision,
+                advisory_provider=adv.provider,
+            )
+
+        coid = compute_client_order_id(intent.symbol, resolved_ts.isoformat(), intent.side)
+        if await is_client_order_id_used(coid):
+            logger.warning(
+                "client_order_id_duplicate",
+                symbol=intent.symbol,
+                client_order_id=coid,
+            )
+            continue
+
+        product = PRODUCT_REGISTRY.get(intent.symbol)
+        if product is None:
+            logger.error("product_missing", symbol=intent.symbol)
+            continue
+
+        try:
+            result = await delta_client.place_bracket_order(intent, product, coid)
+            await execute(
+                _SQL_INSERT_TRADE,
+                coid,
+                intent.symbol,
+                intent.mode,
+                intent.side,
+                intent.qty,
+                intent.entry_price_usd,
+                intent.sl_price_usd,
+                intent.tp_price_usd,
+                intent.leverage,
+                str(result.broker_order_id),
+                intent.config_version,
+                result.submitted_at,
+            )
+            await record_order_success()
+            logger.info(
+                "order_submitted",
+                symbol=intent.symbol,
+                client_order_id=coid,
+                broker_order_id=result.broker_order_id,
+                qty=intent.qty,
+            )
+            results.append(result)
+        except BracketExecutionError as exc:
+            count = await record_order_failure()
+            logger.error(
+                "BRACKET_ORDER_FAILED",
+                symbol=intent.symbol,
+                client_order_id=coid,
+                reason=exc.reason,
+                http_status=exc.http_status,
+                consecutive_errors=count,
+            )
+            if count >= KILL_API_ERRORS_THRESHOLD:
+                break
+        except Exception as exc:
+            logger.error(
+                "order_unexpected_error",
+                symbol=intent.symbol,
+                error_type=type(exc).__name__,
+                exc_info=True,
+            )
+
+    logger.info(
+        "cycle_stage",
+        stage="execution",
+        mode=mode,
+        intents_count=len(intents),
+        orders_count=len(results),
+    )
+    return results
 
 
 async def run_cycle(mode: Mode) -> None:
     """Execute one fail-closed worker cycle for the given trading mode."""
-    cycle_ts = datetime.now(UTC).isoformat()
+    cycle_dt = datetime.now(UTC)
+    cycle_ts = cycle_dt.isoformat()
     logger.info("cycle_start", mode=mode, cycle_ts=cycle_ts)
 
     try:
@@ -835,14 +982,19 @@ async def run_cycle(mode: Mode) -> None:
         eligible = await _stage_eligibility(mode, signal_pairs, [])
         intents = await _stage_sizing(mode, eligible)
         approved = await _stage_risk(mode, intents)
-        await _stage_advisory(
+        advisories = await _stage_advisory(
             mode,
             approved,
             aligned_classifications=aligned,
             structures=passed_structures,
             eligible_signals=eligible,
         )
-        await _stage_execution(mode, approved)
+        await _stage_execution(
+            mode,
+            approved,
+            cycle_ts=cycle_dt,
+            advisories=advisories,
+        )
 
         logger.info("cycle_complete", mode=mode, outcome="COMPLETE")
     except GateBlockedError as exc:

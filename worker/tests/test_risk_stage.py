@@ -6,7 +6,7 @@ import io
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 
@@ -266,7 +266,12 @@ async def test_auto_resumes_daily_then_proceeds() -> None:
         structures=[],
         eligible_signals=[],
     )
-    mock_exec.assert_awaited_once_with("swing", intents)
+    mock_exec.assert_awaited_once_with(
+        "swing",
+        intents,
+        cycle_ts=ANY,
+        advisories=mock_adv.return_value,
+    )
 
 
 async def test_fails_closed_on_portfolio_risk_none() -> None:

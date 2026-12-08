@@ -220,7 +220,7 @@ class DeltaRestClient:
         return candles
 
     async def fetch_products(self) -> list[dict[str, Any]]:
-        """Fetch public Delta Exchange India contract specifications from /v2/products."""
+        """Fetch /v2/products contract specs (preserves id, contract_value, tick_size)."""
         payload = await self._get_json(_PRODUCTS_PATH, scope=_PRODUCTS_SCOPE)
         if payload is None:
             return []
@@ -228,7 +228,14 @@ class DeltaRestClient:
         raw_rows = payload.get("result")
         if not isinstance(raw_rows, list):
             return []
-        return [item for item in raw_rows if isinstance(item, dict)]
+        products: list[dict[str, Any]] = []
+        for item in raw_rows:
+            if not isinstance(item, dict):
+                continue
+            if item.get("id") is not None and "product_id" not in item:
+                item = {**item, "product_id": int(item["id"])}
+            products.append(item)
+        return products
 
     async def fetch_funding_rate(self, symbol: str) -> Decimal:
         """Fetch current 8h perpetual funding rate as a decimal fraction.

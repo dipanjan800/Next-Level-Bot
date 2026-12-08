@@ -168,6 +168,7 @@ def test_eligible_signal_rejects_percentage_point_funding_rate() -> None:
         ts_utc=datetime(2026, 12, 7, 0, 0, tzinfo=UTC),
     )
     product = ProductInfo(
+        product_id=1699,
         symbol="ETHUSD",
         contract_value=Decimal("0.01"),
         min_trade_size=1,

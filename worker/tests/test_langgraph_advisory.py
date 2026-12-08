@@ -90,6 +90,7 @@ def _make_eligible() -> EligibleSignal:
             ts_utc=ts,
         ),
         product=ProductInfo(
+            product_id=1699,
             symbol="ETHUSD",
             contract_value=Decimal("0.01"),
             min_trade_size=1,

@@ -19,6 +19,7 @@ from worker.risk.models import ProductInfo
 __all__ = [
     "DEFAULT_PAXG_PRICE_USD",
     "DISABLED_SYMBOLS",
+    "LIVE_PRODUCT_FALLBACKS",
     "PRODUCT_REGISTRY",
     "TRACKED_SYMBOLS",
     "get_paxg_price_estimate_usd",
@@ -28,6 +29,29 @@ __all__ = [
 
 TRACKED_SYMBOLS: tuple[str, ...] = ("BTCUSD", "ETHUSD", "PAXGUSD")
 DEFAULT_PAXG_PRICE_USD: Decimal = Decimal("2500")
+
+# Verified against https://api.india.delta.exchange/v2/products (2026-12-08)
+# because both live and demo /v2/products return null for min_trade_size & max_leverage.
+LIVE_PRODUCT_FALLBACKS: dict[str, dict[str, Any]] = {
+    "BTCUSD": {
+        "product_id": 27,
+        "min_trade_size": 1,
+        "max_leverage": "200",
+        "leverage_slider_values": (1, 10, 25, 50, 100, 150, 200),
+    },
+    "ETHUSD": {
+        "product_id": 3136,
+        "min_trade_size": 1,
+        "max_leverage": "200",
+        "leverage_slider_values": (1, 2, 5, 10, 25, 50, 100, 200),
+    },
+    "PAXGUSD": {
+        "product_id": 123006,
+        "min_trade_size": 1,
+        "max_leverage": "100",
+        "leverage_slider_values": (1, 5, 10, 25, 50, 100),
+    },
+}
 
 PRODUCT_REGISTRY: dict[str, ProductInfo] = {}
 DISABLED_SYMBOLS: set[str] = set()
@@ -46,13 +70,68 @@ def is_symbol_disabled(symbol: str) -> bool:
 
 
 def _parse_product(raw: dict[str, Any]) -> ProductInfo:
-    """Parse raw /v2/products item into strict Decimal ProductInfo."""
+    """Parse raw /v2/products item into strict Decimal ProductInfo with live fallbacks."""
+    symbol = str(raw["symbol"])
+    fallback = LIVE_PRODUCT_FALLBACKS.get(symbol, {})
+    fallback_fields: list[str] = []
+
+    raw_id = raw.get("id")
+    if raw_id is not None:
+        product_id = int(raw_id)
+    elif "product_id" in fallback:
+        product_id = int(fallback["product_id"])
+        fallback_fields.append("product_id")
+    else:
+        raise ValueError(f"Missing product id for {symbol}")
+
+    raw_min_size = raw.get("min_trade_size")
+    if raw_min_size is not None:
+        min_trade_size = int(raw_min_size)
+    elif "min_trade_size" in fallback:
+        min_trade_size = int(fallback["min_trade_size"])
+        fallback_fields.append("min_trade_size")
+    else:
+        min_trade_size = 1
+        fallback_fields.append("min_trade_size")
+
+    raw_max_lev = raw.get("max_leverage")
+    if raw_max_lev is not None:
+        max_leverage = Decimal(str(raw_max_lev))
+    elif "max_leverage" in fallback:
+        max_leverage = Decimal(str(fallback["max_leverage"]))
+        fallback_fields.append("max_leverage")
+    else:
+        raise ValueError(f"Missing max_leverage for {symbol}")
+
+    ui_cfg = raw.get("ui_config")
+    raw_slider = ui_cfg.get("leverage_slider_values") if isinstance(ui_cfg, dict) else None
+    parsed_slider = (
+        tuple(sorted({int(v) for v in raw_slider if int(v) > 0}))
+        if isinstance(raw_slider, list)
+        else ()
+    )
+    if parsed_slider:
+        slider_values = parsed_slider
+    elif "leverage_slider_values" in fallback:
+        slider_values = tuple(int(v) for v in fallback["leverage_slider_values"])
+    else:
+        slider_values = (1,)
+
+    if fallback_fields:
+        logger.warning(
+            "using_fallback_product_meta",
+            symbol=symbol,
+            fallback_fields=fallback_fields,
+        )
+
     return ProductInfo(
-        symbol=str(raw["symbol"]),
+        product_id=product_id,
+        symbol=symbol,
         contract_value=Decimal(str(raw["contract_value"])),
-        min_trade_size=int(raw["min_trade_size"]),
+        min_trade_size=min_trade_size,
         tick_size=Decimal(str(raw["tick_size"])),
-        max_leverage=Decimal(str(raw["max_leverage"])),
+        max_leverage=max_leverage,
+        leverage_slider_values=slider_values,
     )
 
 

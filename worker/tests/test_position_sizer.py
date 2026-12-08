@@ -89,6 +89,7 @@ def _make_cfg(
 def _product(
     symbol: str,
     *,
+    product_id: int = 27,
     contract_value: str,
     min_trade_size: int = 1,
     tick_size: str = "0.5",
@@ -96,6 +97,7 @@ def _product(
 ) -> ProductInfo:
     """Construct frozen ProductInfo."""
     return ProductInfo(
+        product_id=product_id,
         symbol=symbol,
         contract_value=Decimal(contract_value),
         min_trade_size=min_trade_size,

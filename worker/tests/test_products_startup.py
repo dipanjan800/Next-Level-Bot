@@ -38,13 +38,15 @@ def _clean_product_state() -> Iterator[None]:
 def _raw_product(
     symbol: str,
     *,
+    product_id: int = 1699,
     contract_value: str = "0.001",
-    min_trade_size: int = 1,
+    min_trade_size: int | None = 1,
     tick_size: str = "0.5",
-    max_leverage: str = "50",
+    max_leverage: str | None = "50",
 ) -> dict[str, object]:
     """Build a raw /v2/products payload item."""
     return {
+        "id": product_id,
         "symbol": symbol,
         "contract_value": contract_value,
         "min_trade_size": min_trade_size,
@@ -201,3 +203,51 @@ async def test_missing_symbol_in_products_logs_warning() -> None:
     assert any(
         entry.get("reason_code") == ReasonCode.PAXG_DISABLED_AT_STARTUP.value for entry in logs
     )
+
+
+async def test_startup_products_uses_fallback_for_null_fields() -> None:
+    """Null min_trade_size/max_leverage on demo/live uses LIVE_PRODUCT_FALLBACKS and logs WARN."""
+    buf = io.StringIO()
+    configure_logging(json_format=True, stream=buf)
+    mock_rest = MagicMock(spec=DeltaRestClient)
+    mock_rest.fetch_products = AsyncMock(
+        return_value=[
+            _raw_product(
+                "BTCUSD",
+                product_id=84,
+                contract_value="0.001",
+                min_trade_size=None,
+                max_leverage=None,
+            ),
+            _raw_product(
+                "ETHUSD",
+                product_id=1699,
+                contract_value="0.01",
+                min_trade_size=None,
+                max_leverage=None,
+            ),
+            _raw_product(
+                "PAXGUSD",
+                product_id=169532,
+                contract_value="0.001",
+                min_trade_size=None,
+                max_leverage=None,
+            ),
+        ]
+    )
+
+    await init_startup_products(mock_rest)
+
+    # Preserves environment-specific product_id from API while filling missing specs.
+    assert PRODUCT_REGISTRY["BTCUSD"].product_id == 84
+    assert PRODUCT_REGISTRY["BTCUSD"].min_trade_size == 1
+    assert PRODUCT_REGISTRY["BTCUSD"].max_leverage == Decimal("200")
+    assert PRODUCT_REGISTRY["BTCUSD"].leverage_slider_values == (1, 10, 25, 50, 100, 150, 200)
+    assert PRODUCT_REGISTRY["ETHUSD"].product_id == 1699
+    assert PRODUCT_REGISTRY["ETHUSD"].max_leverage == Decimal("200")
+    assert PRODUCT_REGISTRY["PAXGUSD"].product_id == 169532
+    assert PRODUCT_REGISTRY["PAXGUSD"].max_leverage == Decimal("100")
+    logs = [json.loads(line) for line in buf.getvalue().strip().splitlines()]
+    warn_events = [entry for entry in logs if entry.get("event") == "using_fallback_product_meta"]
+    assert len(warn_events) == 3
+    assert all(entry.get("level") == "warning" for entry in warn_events)

@@ -23,6 +23,7 @@ from worker.data.redis_health import RedisHealthMonitor
 from worker.data.rest_client import DeltaRestClient, set_default_rest_client
 from worker.data.warmup import warmup_buffer
 from worker.db import close_pool
+from worker.execution import DeltaOrderClient, set_default_delta_client
 from worker.risk.startup_products import init_startup_products
 from worker.scheduler import create_scheduler, register_mode_job
 from worker.startup import perform_startup_checks
@@ -75,13 +76,17 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
     ws_task: asyncio.Task[None] | None = None
     health_monitor: RedisHealthMonitor | None = None
     health_task: asyncio.Task[None] | None = None
+    delta_order_client: DeltaOrderClient | None = None
 
     try:
         await perform_startup_checks()
         await init_redis()
-        rest_client = DeltaRestClient(rate_limiter=DeltaRateLimiter(get_redis()))
+        rate_limiter = DeltaRateLimiter(get_redis())
+        rest_client = DeltaRestClient(rate_limiter=rate_limiter)
         set_default_rest_client(rest_client)
         await init_startup_products(rest_client)
+        delta_order_client = DeltaOrderClient.from_env(rate_limiter=rate_limiter)
+        set_default_delta_client(delta_order_client)
         buffer = get_default_buffer()
         await warmup_buffer(rest_client, buffer, DEFAULT_SYMBOLS, DEFAULT_TIMEFRAMES)
         scheduler = create_scheduler()
@@ -133,6 +138,9 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
             logger.info("redis_health_stopped")
         await close_redis()
         await close_pool()
+        set_default_delta_client(None)
+        if delta_order_client is not None:
+            await delta_order_client.close()
 
 
 if __name__ == "__main__":

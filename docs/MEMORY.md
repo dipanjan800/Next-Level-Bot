@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 9 — COMPLETE
-- Active Task: Pending Phase 10 Task 10.1 (Execution adapter)
-- Last Completed Task: Task 9.1c-ii-b (Chain wiring + budget guard — PHASE 9 COMPLETE)
-- Last Updated (UTC): 2026-12-08T05:15Z
+- Current Phase: Phase 10 — IN PROGRESS (1/4)
+- Active Task: Pending Task 10.2 (Fill detection)
+- Last Completed Task: Task 10.1 (Bracket order submission)
+- Last Updated (UTC): 2026-12-08T06:20Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,16 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-08 — Task 10.1 Delta Bracket Order Submission & Product Fallback Fix
+- **Option B (custom async `httpx` + `pyotp`):** Direct REST client (`worker/execution/delta_orders.py`) over `freqtrade-delta-exchange` avoids pulling in Freqtrade/CCXT runner dependencies and preserves `mypy --strict`, `DeltaRateLimiter`, and strict zero-retry order submission.
+- **Atomic bracket & IOC:** Single `POST /v2/orders` sends `limit_order` at `intent.entry_price_usd` (`time_in_force="ioc"`), `bracket_stop_loss_price`, `bracket_take_profit_price`, and `bracket_stop_trigger_method="mark_price"`. Syntactic `ioc` support confirmed in Delta docs; live demo order test deferred until demo API keys replace `PLACEHOLDER`.
+- **Fail-closed pre-order leverage sync:** `snap_leverage` floors `intent.leverage` down onto `product.leverage_slider_values` (prevents over-leverage / invalid step errors like `2.5x` on `[1, 10, ...]`), then calls `POST /v2/products/{product_id}/orders/leverage` BEFORE `POST /v2/orders`; aborts on error.
+- **Idempotency & DB status:** `client_order_id = sha256(f"{symbol}:{cycle_ts_iso}:{side}")[:32]` (fits Delta's 32-char limit) + Postgres `is_client_order_id_used()` guard; `trades` inserted only on success with `status='OPEN'` (`'PENDING'` violates `0001_core_trading_tables.sql` CHECK constraint).
+- **Zero retries & kill switch:** Zero retries on `POST /v2/orders` per `docs/RULES.md` Section 4; `worker/execution/api_errors.py` tracks consecutive failures in Redis and calls `transition_to_halted_auto(ReasonCode.KILL_API_ERRORS)` at `3` (`try/finally` reset).
+- **TOTP conditional & HMAC:** `build_delta_auth_headers` attaches `X-TOTP = pyotp.TOTP(secret).now()` only when `DELTA_TOTP_SECRET` is set and `!= "REPLACE_ME"`, and signs `HMAC-SHA256(secret, METHOD + ts + path + qs + raw_body)` over exact wire JSON bytes. Secret/signature/TOTP never logged.
+- **Advisory non-blocking (PRD deviation):** `_stage_execution` logs `advisory.decision` (`pre_execution_advisory`) but does NOT block entry — deterministic template fallback always emits `TRADE`, so gating on advisory would paradoxically make the bot more permissive during LLM outages.
+- **`/v2/products` fallback fix:** Verified live `https://api.india.delta.exchange/v2/products` (`BTCUSD` `27`, `ETHUSD` `3136`, `PAXGUSD` `123006`) and demo both return `null` for `min_trade_size`/`max_leverage`. Added required `product_id: int > 0` to `ProductInfo` and `LIVE_PRODUCT_FALLBACKS` in `worker/risk/startup_products.py` (preserving API-supplied `id` when present so demo uses `84`/`1699`/`169532` and live uses `27`/`3136`/`123006`).
+
 ### 2026-12-08 — Task 9.1c-ii-b `_stage_advisory` Chain Wiring & Phase 9 Complete
 - Wired `ChainedLLMClient` (`OpenRouterClient` + budget/config-guarded `OllamaClient`) into `worker/cycle.py:_stage_advisory` with atomic Redis quota reservation (`check_and_increment_quota(calls=N)`), `on_llm_success()`, and `on_llm_failure()`.
 - **Per-mode routing (Decision 1: A):** `scalping` uses deterministic template only (`use_llm=False`, zero quota calls); `intraday` runs 1-node `build_risk_only_graph` (`calls=1`, Ollama `num_predict=200`, `bull_view`/`bear_view` set to `"Skipped (intraday risk-only mode)."`); `swing` runs full 3-node `build_graph` (`calls=3`, Ollama `num_predict=600`).
@@ -248,6 +258,7 @@
 - Ollama install status: not installed on dev machine (`ollama_cli=MISSING`, `http://localhost:11434/api/tags` unreachable). Real Ollama integration NOT tested in 9.1c-i (`MockTransport` only). Verify before Phase 15 dry-run.
 - Ollama is opt-in via `OLLAMA_HOST` env (`should_add_ollama` also requires `per_intent_timeout >= 45`). Tests running `_stage_advisory` must explicitly pin `OLLAMA_HOST=""` alongside `OPENROUTER_API_KEY=""`; Phase 15 dry-run must install Ollama, pull `llama3.2:3b`, and set `OLLAMA_HOST`.
 - Quota counts individual LLM calls (`swing` 3-node graph = `3` calls, `intraday` 1-node graph = `1` call; daily limit `30`). Quota-exceeded and Redis-unavailable at quota-check are NOT LLM failures — they log `LLM_QUOTA_EXCEEDED` / `REDIS_UNAVAILABLE_quota` and fall back to template WITHOUT incrementing `KILL_LLM_TIMEOUT` counter.
+- `ProductInfo` now requires `product_id: int` (`gt=0`). Both live and demo `/v2/products` return `null` for `min_trade_size` and `max_leverage`, handled via `LIVE_PRODUCT_FALLBACKS` (`BTCUSD`: `id=27` live / `84` demo, `max_leverage=200`; `ETHUSD`: `id=3136` live / `1699` demo, `max_leverage=200`; `PAXGUSD`: `id=123006` live / `169532` demo, `max_leverage=100`; `min_trade_size=1`). Phase 15 dry-run: verify live/demo `/v2/products` metadata + test IOC bracket execution with real demo API keys (fallback to `gtc` + stale cleanup in Task 10.3 if IOC causes unwanted immediate cancellations). Phase 10.2: fill detection via `GET /v2/orders/{id}` poll or WebSocket.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -263,9 +274,10 @@
 - 9.1b-ii had NO quota enforcement — resolved in 9.1c-ii (`Redis` quota + `KILL_LLM_TIMEOUT = 2` consecutive failures across OpenRouter+Ollama). OpenRouter free tier still has shared rate limits (429s expected during extended runs).
 - `per_intent_timeout < 45s` budget guard skips `OllamaClient` before calling Ollama on constrained budgets (e.g., multi-intent `intraday` cycles) and falls back cleanly to `OpenRouterClient` or deterministic template.
 - `fakeredis[lua]` added as dev dependency for quota testing without real Redis. Real Redis integration verified in Phase 15 dry-run.
+- **Advisory PRD deviation:** v1 logs `advisory.decision` in `_stage_execution` but does not block execution. Reason: template fallback always emits `TRADE`, so blocking on `NO_TRADE` would invert safety during LLM outages. Reconsider gating in v2 after Phase 15 measures LLM predictive value.
 
 ## 6. Next Step
-- Phase 10 Task 10.1 — Execution adapter (HIGH RISK). Wait for 'go'.
+- Phase 10.2 — Fill detection. Wait for 'go'.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

@@ -32,11 +32,13 @@ class ProductInfo(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    product_id: int = Field(gt=0)
     symbol: str = Field(min_length=1, max_length=20)
     contract_value: Decimal = Field(gt=0)
     min_trade_size: int = Field(gt=0)
     tick_size: Decimal = Field(gt=0)
     max_leverage: Decimal = Field(gt=0)
+    leverage_slider_values: tuple[int, ...] = Field(default=(1, 2, 5, 10), min_length=1)
 
 
 class EligibleSignal(BaseModel):

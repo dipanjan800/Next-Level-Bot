@@ -50,6 +50,7 @@ def _signal(mode: Mode = "swing") -> StrategySignal:
 def _product(
     symbol: str = "ETHUSD",
     *,
+    product_id: int = 1699,
     contract_value: str = "0.01",
     min_trade_size: int = 1,
     tick_size: str = "0.1",
@@ -57,6 +58,7 @@ def _product(
 ) -> ProductInfo:
     """Build frozen ProductInfo with Decimal specifications."""
     return ProductInfo(
+        product_id=product_id,
         symbol=symbol,
         contract_value=Decimal(contract_value),
         min_trade_size=min_trade_size,
