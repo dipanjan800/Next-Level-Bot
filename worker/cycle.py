@@ -8,6 +8,8 @@ APScheduler worker survives to the next cycle.
 
 from __future__ import annotations
 
+import asyncio
+import os
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -26,6 +28,8 @@ from shared.schemas.candle import Candle
 from shared.schemas.config_loader import load_strategy_config
 from shared.schemas.strategy_signal import StrategySignal
 from shared.schemas.structure import StructureState
+from worker.advisory.llm_advisory import generate_llm_advisory
+from worker.advisory.openrouter import OpenRouterClient
 from worker.advisory.state import save_advisory
 from worker.advisory.template import build_template_advisory
 from worker.data.candle_buffer import get_default_buffer
@@ -594,7 +598,7 @@ async def _stage_advisory(
     eligible_signals: Sequence[EligibleSignal] | None = None,
     risk_state: PortfolioRiskState | None = None,
 ) -> list[Advisory]:
-    """Build and persist deterministic template advisories for approved intents."""
+    """Route intraday/swing through LangGraph+OpenRouter and scalping/fallbacks through template."""
     if not intents:
         logger.info(
             "cycle_stage",
@@ -605,25 +609,113 @@ async def _stage_advisory(
         )
         return []
 
+    cfg = load_strategy_config(mode)
+
     resolved_risk = risk_state
     if resolved_risk is None:
         resolved_risk = await compute_portfolio_risk_state()
+
+    api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    use_llm = mode != "scalping" and api_key not in ("", "REPLACE_ME")
+    if not use_llm and mode != "scalping":
+        logger.debug("openrouter_key_missing", mode=mode)
+
+    llm_client: OpenRouterClient | None = None
+    if use_llm:
+        try:
+            llm_client = OpenRouterClient()
+        except RuntimeError:
+            logger.debug("openrouter_client_init_failed", mode=mode)
+            use_llm = False
+
+    per_intent_timeout = cfg.advisory.llm_budget_seconds / max(1, len(intents))
 
     regime_by_symbol = {c.symbol: c for c in (aligned_classifications or ())}
     structure_by_symbol = {s.symbol: s for s in (structures or ())}
     eligible_by_symbol = {e.product.symbol: e for e in (eligible_signals or ())}
 
     advisories: list[Advisory] = []
-    for intent in intents:
-        advisory = build_template_advisory(
-            intent=intent,
-            regime=regime_by_symbol.get(intent.symbol),
-            structure=structure_by_symbol.get(intent.symbol),
-            eligible=eligible_by_symbol.get(intent.symbol),
-            risk_state=resolved_risk,
-        )
-        advisories.append(advisory)
-        await save_advisory(advisory)
+    try:
+        for intent in intents:
+            regime = regime_by_symbol.get(intent.symbol)
+            structure = structure_by_symbol.get(intent.symbol)
+            eligible = eligible_by_symbol.get(intent.symbol)
+
+            advisory: Advisory | None = None
+            if use_llm and llm_client is not None:
+                started = datetime.now(UTC)
+                try:
+                    advisory = await asyncio.wait_for(
+                        generate_llm_advisory(
+                            intent=intent,
+                            regime=regime,
+                            structure=structure,
+                            eligible=eligible,
+                            risk_state=resolved_risk,
+                            llm_client=llm_client,
+                        ),
+                        timeout=per_intent_timeout,
+                    )
+                    duration_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
+                    if advisory is not None:
+                        logger.info(
+                            "llm_call",
+                            provider="openrouter",
+                            mode=mode,
+                            symbol=intent.symbol,
+                            prompt_version="p1",
+                            duration_ms=duration_ms,
+                        )
+                    else:
+                        logger.warning(
+                            "advisory_llm_fallback",
+                            mode=mode,
+                            symbol=intent.symbol,
+                            provider="deterministic_template",
+                            fallback_used=True,
+                            duration_ms=duration_ms,
+                        )
+                except TimeoutError:
+                    duration_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
+                    logger.warning(
+                        "LLM_CYCLE_OVERRUN",
+                        mode=mode,
+                        symbol=intent.symbol,
+                        budget_sec=cfg.advisory.llm_budget_seconds,
+                        per_intent_timeout=per_intent_timeout,
+                        duration_ms=duration_ms,
+                    )
+                    advisory = None
+                except Exception as exc:
+                    duration_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
+                    logger.warning(
+                        "advisory_llm_fallback",
+                        mode=mode,
+                        symbol=intent.symbol,
+                        error_type=type(exc).__name__,
+                        provider="deterministic_template",
+                        fallback_used=True,
+                        duration_ms=duration_ms,
+                    )
+                    advisory = None
+
+            if advisory is None:
+                advisory = build_template_advisory(
+                    intent=intent,
+                    regime=regime,
+                    structure=structure,
+                    eligible=eligible,
+                    risk_state=resolved_risk,
+                )
+
+            advisories.append(advisory)
+            await save_advisory(advisory)
+    finally:
+        if llm_client is not None:
+            try:
+                await llm_client.aclose()
+            except Exception:
+                logger.warning("llm_client_aclose_failed", mode=mode, exc_info=True)
 
     logger.info(
         "cycle_stage",
@@ -631,6 +723,7 @@ async def _stage_advisory(
         mode=mode,
         intents_count=len(intents),
         advisories_count=len(advisories),
+        llm_used=use_llm,
     )
     return advisories
 

@@ -1,6 +1,8 @@
 """Worker advisory package (deterministic baseline, prompts, LangGraph DAG, DB state)."""
 
 from worker.advisory.graph import AdvisoryGraphState, LlmFn, build_graph, parse_risk_json
+from worker.advisory.llm_advisory import assemble_advisory_from_state, generate_llm_advisory
+from worker.advisory.openrouter import OpenRouterClient
 from worker.advisory.prompts import (
     BEAR_SYSTEM_PROMPT,
     BULL_SYSTEM_PROMPT,
@@ -18,9 +20,12 @@ __all__ = [
     "RISK_SYSTEM_PROMPT",
     "AdvisoryGraphState",
     "LlmFn",
+    "OpenRouterClient",
+    "assemble_advisory_from_state",
     "build_facts_prompt",
     "build_graph",
     "build_template_advisory",
+    "generate_llm_advisory",
     "parse_risk_json",
     "save_advisory",
 ]

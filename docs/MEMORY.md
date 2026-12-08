@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 9 — IN PROGRESS
-- Active Task: Pending Task 9.1b-ii (OpenRouter client + _stage_advisory wiring)
-- Last Completed Task: Task 9.1b-i (LangGraph DAG skeleton)
-- Last Updated (UTC): 2026-12-08T03:30Z
+- Active Task: Pending Task 9.1c (Ollama fallback + Redis quotas + KILL_LLM_TIMEOUT)
+- Last Completed Task: Task 9.1b-ii (OpenRouter client + _stage_advisory routing)
+- Last Updated (UTC): 2026-12-08T04:18Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-08 — Task 9.1b-ii OpenRouter HTTP Client & _stage_advisory Routing
+- Task 9.1b-ii: `OpenRouterClient` with `httpx` (30s per-call timeout, `openrouter_key_missing` logged at DEBUG). `assemble_advisory_from_state` folds confidence into `summary` safely (float/range/VETO guards). `_stage_advisory` routes: `scalping` -> template always; `intraday`/`swing` -> LangGraph+OpenRouter with `per_intent_timeout = llm_budget_seconds / max(1, len(intents))`. `LLM_CYCLE_OVERRUN` on `TimeoutError`; template fallback on any failure; `llm_client.aclose()` in `finally`. Every LLM call logged (`llm_call` event) for 9.1c quota tracking.
+
 ### 2026-12-08 — Task 9.1b-i LangGraph Advisory DAG Skeleton & Prompt Guards
 - Task 9.1b-i: LangGraph `StateGraph` (`langgraph 1.2.25`, verified `py.typed`) with SEQUENTIAL flow (`START -> input -> bull -> bear -> risk -> finalize -> END`). `<TRADE_DATA>` prompt delimiters defend against prompt injection; all system prompts deny tools/function calling/broker credentials. Prompt version `"p1"`. Injectable async `LlmFn` keeps graph pure and offline-testable (OpenRouter HTTP in 9.1b-ii). Bear receives `bull_response` for adversarial critique; Risk parses structured JSON with markdown-fence + `raw_decode` fallback (`error="parse_failed"` on malformed output). Sequential chosen for deterministic debugging; parallelize in v2.
 
@@ -227,6 +230,7 @@
 - **CRITICAL INCIDENT (2026-12-07):** Discovered that Task 2.2b "applied migrations" state did not match the live `.env` Supabase DB — only `peak_equity` (`0003`) and `is_authenticated()` (`0000`) were present, while 12 tables and 12 RLS policies were missing (caught when Step 1 `INSERT INTO trades` failed with `relation "trades" does not exist`). Action taken: applied `0001_core_trading_tables.sql`, `0002_support_tables.sql`, and policy files `0000`–`0003`. Verified 13 tables (`rowsecurity=true`), 13 policies, `system_state` (`NORMAL`), and functional `authenticated` (`1` row with UUID `sub`) vs `anon` (`0` rows) RLS enforcement.
 - **Lesson learned:** "Tests pass" ≠ "DB correct". Python unit tests are 100% mocked and never touch the real DB. Integration checks against Supabase MUST be re-verified with actual schema/query checks after any environment change.
 - Risk stage does ~5–6 DB queries per cycle (270 queries/min at peak across 3 modes × 3 symbols). Fine for Supabase free tier. Monitor in Phase 15; Redis state caching deferred to v2 if needed.
+- Duplicate `compute_portfolio_risk_state` between `_stage_risk` and `_stage_advisory` (~4 extra queries/cycle). Refactor in v2: `_stage_risk` returns `(approved, risk_state)` tuple passed to `_stage_advisory` (~20ms saved). NOT a bug — safe but redundant.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -239,9 +243,10 @@
 - DD breaches block entries (`allowed=False`, `should_halt=False`). Kill-switch (8.3b) sets `should_halt=True` for system failures (`KILL_API_ERRORS`, `KILL_WS_DISCONNECT`, `KILL_LLM_TIMEOUT`, etc.). Do NOT conflate.
 - On dirty reconciliation during `RECOVERING`, stay in `RECOVERING` (never transition `RECOVERING -> HALTED_*`); log `reconciliation_failed_staying_recovering`.
 - `KILL_LLM_TIMEOUT = 2` consecutive failures (PRD-compliant). Advisory is non-blocking — template fallback always works. Halt is intentional (surfaces LLM outage). If dry-run shows too-aggressive halting, relax to `3` in v2.
+- 9.1b-ii has NO quota enforcement — manual limit during development (`OPENROUTER_API_KEY=REPLACE_ME` outside demos). 9.1c adds Redis quota + `KILL_LLM_TIMEOUT` (`2` consecutive across OpenRouter+Ollama). OpenRouter free tier has shared rate limits (429s expected during extended runs).
 
 ## 6. Next Step
-- Task 9.1b-ii — OpenRouter `httpx` client + `_stage_advisory` wiring. Wait for `'go'`.
+- Task 9.1c — Ollama fallback + Redis quotas + `KILL_LLM_TIMEOUT`. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

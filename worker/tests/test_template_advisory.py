@@ -266,8 +266,11 @@ async def test_save_advisory_db_error_fail_soft() -> None:
     assert mock_warn.call_args.args[0] == "save_advisory_failed"
 
 
-async def test_stage_advisory_builds_per_intent_and_passes_kwargs() -> None:
+async def test_stage_advisory_builds_per_intent_and_passes_kwargs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """_stage_advisory matches optional context kwargs by symbol and persists per intent."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
     btc_intent = _make_intent(symbol="BTCUSD")
     eth_intent = _make_intent(symbol="ETHUSD", entry="3000", sl="2900", tp="3200")
     btc_regime = _make_regime(symbol="BTCUSD")
@@ -301,8 +304,11 @@ async def test_stage_advisory_builds_per_intent_and_passes_kwargs() -> None:
     mock_risk_fetch.assert_not_awaited()
 
 
-async def test_stage_advisory_empty_intents_no_db_write() -> None:
+async def test_stage_advisory_empty_intents_no_db_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Empty approved intents skips both compute_portfolio_risk_state and save_advisory."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
     with (
         patch("worker.cycle.save_advisory", AsyncMock()) as mock_save,
         patch("worker.cycle.compute_portfolio_risk_state", AsyncMock()) as mock_risk_fetch,
