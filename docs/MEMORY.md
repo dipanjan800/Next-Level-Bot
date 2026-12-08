@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 9 — IN PROGRESS
-- Active Task: Pending Task 9.1c-ii (Chain wiring + Redis quota + KILL_LLM_TIMEOUT)
-- Last Completed Task: Task 9.1c-i (Ollama client + provider chain)
-- Last Updated (UTC): 2026-12-08T04:30Z
+- Active Task: Pending Task 9.1c-ii-b (Chain wiring + budget guard)
+- Last Completed Task: Task 9.1c-ii-a (Quota + failure counter + health coordinator)
+- Last Updated (UTC): 2026-12-08T05:00Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-08 — Task 9.1c-ii-a Redis LLM Quota, Failure Counter & Health Coordinator
+- Task 9.1c-ii-a: Redis quota (`worker/advisory/quota.py`, atomic Lua `INCRBY`, ISO week-year via `isocalendar()[0]`, TTLs `90_000s` / `700_000s`) + consecutive failure counter (`worker/advisory/failure_counter.py`, no TTL so state survives restarts) + health coordinator (`worker/advisory/health.py`, `KILL_LLM_TIMEOUT_THRESHOLD = 2`, `try/finally` reset). Supports `calls=N` for atomic graph reservation (`3` calls per graph run in `9.1c-ii-b`). Zero `cycle.py` edits in `9.1c-ii-a`.
+
 ### 2026-12-08 — Task 9.1c-i Ollama Fallback Client & ChainedLLMClient Abstraction
 - Task 9.1c-i: `LLMClient` ABC with `provider_name` property. `OllamaClient` (`POST /api/chat`, `stream=false`, `num_predict=600`, default `llama3.2:3b`, 30s timeout). `ChainedLLMClient` sequential fallback with `last_provider_used` tracking and fault-isolated `aclose()`. `OpenRouterClient` subclasses `LLMClient`. Zero `_stage_advisory` / `cycle.py` changes (`9.1c-ii` wires).
 
@@ -235,6 +238,7 @@
 - Risk stage does ~5–6 DB queries per cycle (270 queries/min at peak across 3 modes × 3 symbols). Fine for Supabase free tier. Monitor in Phase 15; Redis state caching deferred to v2 if needed.
 - Duplicate `compute_portfolio_risk_state` between `_stage_risk` and `_stage_advisory` (~4 extra queries/cycle). Refactor in v2: `_stage_risk` returns `(approved, risk_state)` tuple passed to `_stage_advisory` (~20ms saved). NOT a bug — safe but redundant.
 - Ollama install status: not installed on dev machine (`ollama_cli=MISSING`, `http://localhost:11434/api/tags` unreachable). Real Ollama integration NOT tested in 9.1c-i (`MockTransport` only). Verify before Phase 15 dry-run.
+- Quota counts individual LLM calls (`1` graph = `3` calls; daily limit `30` = ~10 advisories). Quota-exceeded and Redis-unavailable at quota-check are NOT LLM failures — they log `LLM_QUOTA_EXCEEDED` / `REDIS_UNAVAILABLE` and fall back to template WITHOUT incrementing `KILL_LLM_TIMEOUT` counter. `9.1c-ii-b` must respect this distinction.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -249,9 +253,10 @@
 - `KILL_LLM_TIMEOUT = 2` consecutive failures (PRD-compliant). Advisory is non-blocking — template fallback always works. Halt is intentional (surfaces LLM outage). If dry-run shows too-aggressive halting, relax to `3` in v2.
 - 9.1b-ii has NO quota enforcement — manual limit during development (`OPENROUTER_API_KEY=REPLACE_ME` outside demos). 9.1c adds Redis quota + `KILL_LLM_TIMEOUT` (`2` consecutive across OpenRouter+Ollama). OpenRouter free tier has shared rate limits (429s expected during extended runs).
 - ⚠️ 9.1c-ii CONCERN: Ollama on CPU may exceed `per_intent_timeout` for `intraday` (e.g., 2+ intents). Design must check remaining budget > `45s` before attempting Ollama, else skip straight to deterministic template.
+- `fakeredis[lua]` added as dev dependency for quota testing without real Redis. Real Redis integration verified in Phase 15 dry-run.
 
 ## 6. Next Step
-- Task 9.1c-ii — Chain wiring + Redis quotas + `KILL_LLM_TIMEOUT`. Wait for `'go'`.
+- Task 9.1c-ii-b — `_stage_advisory` chain wiring + Ollama budget guard + `KILL`/`QUOTA` integration. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
