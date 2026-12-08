@@ -1,6 +1,26 @@
-"""Worker advisory package (deterministic template baseline and DB persistence)."""
+"""Worker advisory package (deterministic baseline, prompts, LangGraph DAG, DB state)."""
 
+from worker.advisory.graph import AdvisoryGraphState, LlmFn, build_graph, parse_risk_json
+from worker.advisory.prompts import (
+    BEAR_SYSTEM_PROMPT,
+    BULL_SYSTEM_PROMPT,
+    PROMPT_VERSION,
+    RISK_SYSTEM_PROMPT,
+    build_facts_prompt,
+)
 from worker.advisory.state import save_advisory
 from worker.advisory.template import build_template_advisory
 
-__all__ = ["build_template_advisory", "save_advisory"]
+__all__ = [
+    "BEAR_SYSTEM_PROMPT",
+    "BULL_SYSTEM_PROMPT",
+    "PROMPT_VERSION",
+    "RISK_SYSTEM_PROMPT",
+    "AdvisoryGraphState",
+    "LlmFn",
+    "build_facts_prompt",
+    "build_graph",
+    "build_template_advisory",
+    "parse_risk_json",
+    "save_advisory",
+]

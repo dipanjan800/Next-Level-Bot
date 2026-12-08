@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 9 — IN PROGRESS
-- Active Task: Pending Task 9.1b (LangGraph + LLM)
-- Last Completed Task: Task 9.1a (Template advisory)
-- Last Updated (UTC): 2026-12-07T15:46Z
+- Active Task: Pending Task 9.1b-ii (OpenRouter client + _stage_advisory wiring)
+- Last Completed Task: Task 9.1b-i (LangGraph DAG skeleton)
+- Last Updated (UTC): 2026-12-08T03:30Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-08 — Task 9.1b-i LangGraph Advisory DAG Skeleton & Prompt Guards
+- Task 9.1b-i: LangGraph `StateGraph` (`langgraph 1.2.25`, verified `py.typed`) with SEQUENTIAL flow (`START -> input -> bull -> bear -> risk -> finalize -> END`). `<TRADE_DATA>` prompt delimiters defend against prompt injection; all system prompts deny tools/function calling/broker credentials. Prompt version `"p1"`. Injectable async `LlmFn` keeps graph pure and offline-testable (OpenRouter HTTP in 9.1b-ii). Bear receives `bull_response` for adversarial critique; Risk parses structured JSON with markdown-fence + `raw_decode` fallback (`error="parse_failed"` on malformed output). Sequential chosen for deterministic debugging; parallelize in v2.
+
 ### 2026-12-07 — Task 9.1a Deterministic Template Advisory
 - Task 9.1a: Deterministic template advisory (`worker/advisory/template.py`, `worker/advisory/state.py`). Zero-refetch context passing (Option e) — `run_cycle` passes in-memory `aligned`/`passed_structures`/`eligible` to `_stage_advisory` via optional kwargs. `bear_view` always uses deterministic mode disclaimer (`BEAR_VIEW_TEMPLATE_DISCLAIMER`). Confidence 3-tier (`>0.8` high, `>=0.6` medium, `<0.6` low). Funding from authoritative `PositionIntent`/`EligibleSignal`. `save_advisory` fail-soft. No LLM yet (Phase 9.1b adds LangGraph).
 
@@ -235,9 +238,10 @@
 - Tick rounding: SL rounds AWAY from entry (conservative). TP rounds nearest. Bracket geometry re-verified post-rounding.
 - DD breaches block entries (`allowed=False`, `should_halt=False`). Kill-switch (8.3b) sets `should_halt=True` for system failures (`KILL_API_ERRORS`, `KILL_WS_DISCONNECT`, `KILL_LLM_TIMEOUT`, etc.). Do NOT conflate.
 - On dirty reconciliation during `RECOVERING`, stay in `RECOVERING` (never transition `RECOVERING -> HALTED_*`); log `reconciliation_failed_staying_recovering`.
+- `KILL_LLM_TIMEOUT = 2` consecutive failures (PRD-compliant). Advisory is non-blocking — template fallback always works. Halt is intentional (surfaces LLM outage). If dry-run shows too-aggressive halting, relax to `3` in v2.
 
 ## 6. Next Step
-- Task 9.1b — LangGraph + OpenRouter + Ollama fallback. Advisory still doesn't influence execution. Wait for `'go'`.
+- Task 9.1b-ii — OpenRouter `httpx` client + `_stage_advisory` wiring. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
