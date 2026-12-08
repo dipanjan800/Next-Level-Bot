@@ -14,6 +14,7 @@ __all__ = [
     "DEFAULT_MISFIRE_GRACE_TIME_SEC",
     "SCHEDULER_TIMEZONE",
     "create_scheduler",
+    "register_interval_job",
     "register_mode_job",
 ]
 
@@ -33,6 +34,22 @@ def create_scheduler() -> AsyncIOScheduler:
             "max_instances": DEFAULT_MAX_INSTANCES,
             "misfire_grace_time": DEFAULT_MISFIRE_GRACE_TIME_SEC,
         },
+    )
+
+
+def register_interval_job(
+    scheduler: AsyncIOScheduler,
+    job_id: str,
+    seconds: int,
+    job_fn: Callable[[], Awaitable[object]],
+) -> None:
+    """Register or replace a named periodic interval job on the worker scheduler."""
+    scheduler.add_job(
+        job_fn,
+        _INTERVAL_TRIGGER,
+        seconds=seconds,
+        id=job_id,
+        replace_existing=True,
     )
 
 

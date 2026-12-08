@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 10 — IN PROGRESS (1.5/4)
-- Active Task: Pending Task 10.2 (Fill detection)
-- Last Completed Task: Task 10.1b (Leverage snap logging & Phase 15 prerequisite checklists)
-- Last Updated (UTC): 2026-12-08T15:25Z
+- Current Phase: Phase 10 — IN PROGRESS (2/4)
+- Active Task: Pending Task 10.3 (SL/TP verification)
+- Last Completed Task: Task 10.2 (Fill detection & position reconciliation)
+- Last Updated (UTC): 2026-12-08T15:35Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-08 — Task 10.2 Fill Detection & Position Reconciliation
+- **Option A (30s REST polling via APScheduler):** Added `register_interval_job` in `worker/scheduler.py` and registered global `reconcile_orders` (`30s`) in `worker/main.py` calling `reconcile_orders_and_positions()`. Uses `/v2/orders/{id}` + `/v2/positions?product_id=...` + `/v2/fills` via fail-soft `_get_signed()` helpers on `DeltaOrderClient`.
+- **Delta IOC partial fill semantics:** Delta returns `state="cancelled"` with `0 < unfilled_size < size` on partial IOC fills; `fill_detector.py` treats any order with `filled_qty = size - unfilled_size > 0` as `FILLED` (updating actual `qty`) rather than discarding live open positions as `CANCELLED`.
+- **Fast IOC fill+close in single poll:** If an `OPEN` order is filled AND `/v2/positions` already reports `{}` (flat) at the first 30s poll, reconciles directly `OPEN -> CLOSED` with weighted closing fill PnL/fees and logs both `trade_filled_fast` and `trade_closed_fast` (`SL` vs `TP`, `duration_sec`).
+- **PNL / Fee accounting contract (`portfolio_risk.py` parity):** `compute_realized_pnl()` computes **GROSS INR** (`(exit - entry) * qty * contract_value * direction * USDT_INR_RATE`, quantized `0.01`, never deducting fees); `compute_total_fees()` stores entry + closing fees separately in INR quantized `0.0001`.
+- **Closing fills & `start_time` units:** Sorts `/v2/fills` oldest-first, identifies closing fills via shrinking `|meta_data.new_position.size|` (handles both `LONG` `N->0` and `SHORT` `-N->0` and stops at `0`), and verifies `GET /v2/fills` `start_time` unit per Delta docs as **microseconds** (`int(ts * 1_000_000)` with automatic ms and unfiltered Python-filter fallbacks).
+
 ### 2026-12-08 — Task 10.1b Leverage Snap Guard & Phase 15 Manual Verification Prerequisites
 - **`set_leverage()` slider ownership (`worker/execution/delta_orders.py`):** Moved `snap_leverage` inside `DeltaOrderClient.set_leverage(..., *, slider_values=None, symbol=None)` so any direct caller or `place_bracket_order()` gets floored leverage (`<= intent.leverage`). Logs `INFO "leverage_snapped"` (`original`, `snapped`) only when snapping changes the value; logs `WARNING "set_leverage_called_without_sliders"` (non-raising guard) if `slider_values` is omitted.
 - **Fallback telemetry (`worker/risk/startup_products.py`):** Added `"leverage_slider_values"` to `fallback_fields` when `ui_config.leverage_slider_values` is absent in raw `/v2/products` payloads so `using_fallback_product_meta` reports all substituted fields.
@@ -267,6 +274,7 @@
 - **PHASE 15 PREREQUISITE — Bracket Atomicity Manual Check:** With real `DELTA_ENV=demo` credentials (not `PLACEHOLDER`), place ONE test bracket order (`size=min_trade_size` + SL/TP) and verify: (1) `POST /v2/orders` response includes attached bracket fields / `bracket_order`, (2) `GET /v2/orders/{id}` returns `bracket_stop_loss_price` & `bracket_take_profit_price`, and (3) `ui_config.show_bracket_orders: false` in `/v2/products` does NOT block API brackets (UI-only flag). If brackets fail or are ignored: STOP Phase 15 and redesign execution as entry + separate parent-linked SL/TP orders (3 calls). Cannot be automated in unit tests (needs real credentials).
 - **PHASE 15 PREREQUISITE — `min_trade_size` Manual Check:** Place 1 small test order (`size=1`) on `BTCUSD`, `ETHUSD`, and `PAXGUSD` on `DELTA_ENV=demo`. If any symbol rejects on minimum lot size, capture exact error (`min_trade_size`) and run the 6-step fallback update below before Phase 15.
 - **`LIVE_PRODUCT_FALLBACKS` Update Procedure (6 steps):** (1) Place `size=1` demo test orders on `BTCUSD`, `ETHUSD`, `PAXGUSD` under `DELTA_ENV=demo`; (2) Record exact exchange rejection message (`min_trade_size` / `leverage` / `lot_size`); (3) Query live/demo `GET /v2/products` to cross-check `id`, `tick_size`, `contract_value`, `initial_margin`, and `ui_config.leverage_slider_values`; (4) Update `LIVE_PRODUCT_FALLBACKS` in `worker/risk/startup_products.py`; (5) Update `worker/tests/test_products_startup.py` assertions and run `pre-commit` + `scripts/verify.sh`; (6) Re-run the demo smoke order to confirm `200 OK` and log verified specs in `docs/MEMORY.md`.
+- **Manual demo verification for `/v2/fills` `start_time` unit & `/v2/positions?product_id=` filter pending (Phase 15 prereq):** Delta Exchange docs confirm `start_time` is in microseconds, and `fill_detector.py` implements microseconds -> milliseconds -> unfiltered fallback, but real demo credentials are not yet configured (`.env` holds `PLACEHOLDER`). Verify both endpoints with real `DELTA_ENV=demo` credentials during Phase 15 preflight.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -283,9 +291,10 @@
 - `per_intent_timeout < 45s` budget guard skips `OllamaClient` before calling Ollama on constrained budgets (e.g., multi-intent `intraday` cycles) and falls back cleanly to `OpenRouterClient` or deterministic template.
 - `fakeredis[lua]` added as dev dependency for quota testing without real Redis. Real Redis integration verified in Phase 15 dry-run.
 - **Advisory PRD deviation:** v1 logs `advisory.decision` in `_stage_execution` but does not block execution. Reason: template fallback always emits `TRADE`, so blocking on `NO_TRADE` would invert safety during LLM outages. Reconsider gating in v2 after Phase 15 measures LLM predictive value.
+- **Polling errors do NOT increment `KILL_API_ERRORS`:** `DeltaOrderClient._get_signed()` / reconciliation polling returns `None` and logs a warning on HTTP/timeout errors without calling `record_order_failure()`. Reconciliation is read-only monitoring; `KILL_API_ERRORS` strictly tracks order placement (`POST /v2/orders` / leverage sync) failures.
 
 ## 6. Next Step
-- Phase 10 Task 10.2 — Fill detection (`worker/execution/`). Wait for 'go'.
+- Phase 10 Task 10.3 — Broker SL/TP verification (`worker/execution/sl_tp_verifier.py`). Wait for 'go'.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

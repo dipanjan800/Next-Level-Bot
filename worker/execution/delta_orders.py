@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 
@@ -36,6 +37,8 @@ __all__ = [
 
 DEFAULT_STOP_TRIGGER_METHOD = "mark_price"
 _ORDERS_PATH = "/v2/orders"
+_POSITIONS_PATH = "/v2/positions"
+_FILLS_PATH = "/v2/fills"
 _ENV_PLACEHOLDER = "REPLACE_ME"
 _ERROR_TEXT_MAX_LEN = 500
 
@@ -288,3 +291,118 @@ class DeltaOrderClient:
             submitted_at=datetime.now(UTC),
             error_detail=None,
         )
+
+    async def _get_signed(
+        self,
+        path: str,
+        *,
+        query_params: dict[str, str | int] | None = None,
+        scope: str,
+    ) -> dict[str, Any] | None:
+        """Execute a read-only signed GET request (fail-soft returning None, no KILL count)."""
+        if self._rate_limiter is not None and not await self._rate_limiter.acquire(
+            weight=1,
+            scope=scope,
+        ):
+            logger.warning("delta_get_rate_limited", path=path, scope=scope)
+            return None
+
+        query_string = f"?{urlencode(query_params)}" if query_params else ""
+        headers = build_delta_auth_headers(
+            self._api_key,
+            self._api_secret,
+            "GET",
+            path,
+            query_string=query_string,
+            body="",
+            totp_secret=self._totp_secret,
+        )
+        url = f"{self._base_url}{path}{query_string}"
+
+        try:
+            response = await self._http.get(
+                url,
+                headers=headers,
+                timeout=DELTA_REST_TIMEOUT_SEC,
+            )
+        except httpx.TimeoutException:
+            logger.warning("delta_get_timeout", path=path, scope=scope)
+            return None
+        except httpx.HTTPError as exc:
+            logger.warning(
+                "delta_get_transport_error",
+                path=path,
+                scope=scope,
+                error_type=type(exc).__name__,
+            )
+            return None
+
+        if response.status_code >= 400:
+            logger.warning(
+                "delta_get_http_error",
+                path=path,
+                scope=scope,
+                http_status=response.status_code,
+            )
+            return None
+
+        try:
+            data = response.json()
+        except ValueError:
+            logger.warning("delta_get_invalid_json", path=path, scope=scope)
+            return None
+
+        if not isinstance(data, dict) or not data.get("success"):
+            logger.warning("delta_get_api_error", path=path, scope=scope)
+            return None
+        return data
+
+    async def get_order(self, order_id: str | int) -> dict[str, Any] | None:
+        """Fetch single Delta order status via GET /v2/orders/{id}; returns None on error."""
+        data = await self._get_signed(f"{_ORDERS_PATH}/{order_id}", scope=f"order_{order_id}")
+        if data is None:
+            return None
+        result = data.get("result")
+        return result if isinstance(result, dict) else None
+
+    async def get_position(self, product_id: int) -> dict[str, Any] | None:
+        """Fetch active position for product_id; returns {} when flat, None on API error."""
+        data = await self._get_signed(
+            _POSITIONS_PATH,
+            query_params={"product_id": product_id},
+            scope=f"pos_{product_id}",
+        )
+        if data is None:
+            return None
+        result = data.get("result")
+        if result is None:
+            return {}
+        if isinstance(result, list):
+            for item in result:
+                if isinstance(item, dict) and Decimal(str(item.get("size", 0))) != 0:
+                    return item
+            return {}
+        if isinstance(result, dict):
+            return result if Decimal(str(result.get("size", 0))) != 0 else {}
+        return {}
+
+    async def get_fills(
+        self,
+        product_id: int,
+        start_time_us: int | None = None,
+    ) -> list[dict[str, Any]] | None:
+        """Fetch user execution fills via GET /v2/fills; returns None on API error."""
+        params: dict[str, str | int] = {"product_id": product_id}
+        if start_time_us is not None:
+            params["start_time"] = start_time_us
+        data = await self._get_signed(
+            _FILLS_PATH,
+            query_params=params,
+            scope=f"fills_{product_id}",
+        )
+        if data is None:
+            return None
+        result = data.get("result")
+        if not isinstance(result, list):
+            return []
+        return [item for item in result if isinstance(item, dict)]

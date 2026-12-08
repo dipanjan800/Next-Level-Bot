@@ -23,9 +23,14 @@ from worker.data.redis_health import RedisHealthMonitor
 from worker.data.rest_client import DeltaRestClient, set_default_rest_client
 from worker.data.warmup import warmup_buffer
 from worker.db import close_pool
-from worker.execution import DeltaOrderClient, set_default_delta_client
+from worker.execution import (
+    RECONCILE_INTERVAL_SECONDS,
+    DeltaOrderClient,
+    reconcile_orders_and_positions,
+    set_default_delta_client,
+)
 from worker.risk.startup_products import init_startup_products
-from worker.scheduler import create_scheduler, register_mode_job
+from worker.scheduler import create_scheduler, register_interval_job, register_mode_job
 from worker.startup import perform_startup_checks
 
 __all__ = ["MODES", "main", "make_cycle_fn"]
@@ -94,6 +99,12 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
         for mode in MODES:
             cfg = load_strategy_config(mode)
             register_mode_job(scheduler, mode, cfg.cycle_seconds, make_cycle_fn(mode))
+        register_interval_job(
+            scheduler,
+            "reconcile_orders",
+            RECONCILE_INTERVAL_SECONDS,
+            lambda: reconcile_orders_and_positions(),
+        )
 
         candle_counts: dict[tuple[str, str], int] = {}
 
