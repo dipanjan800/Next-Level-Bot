@@ -2,9 +2,9 @@
 
 ## 1. Current State
 - Current Phase: Phase 9 — IN PROGRESS
-- Active Task: Pending Task 9.1c (Ollama fallback + Redis quotas + KILL_LLM_TIMEOUT)
-- Last Completed Task: Task 9.1b-ii (OpenRouter client + _stage_advisory routing)
-- Last Updated (UTC): 2026-12-08T04:18Z
+- Active Task: Pending Task 9.1c-ii (Chain wiring + Redis quota + KILL_LLM_TIMEOUT)
+- Last Completed Task: Task 9.1c-i (Ollama client + provider chain)
+- Last Updated (UTC): 2026-12-08T04:30Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,9 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-08 — Task 9.1c-i Ollama Fallback Client & ChainedLLMClient Abstraction
+- Task 9.1c-i: `LLMClient` ABC with `provider_name` property. `OllamaClient` (`POST /api/chat`, `stream=false`, `num_predict=600`, default `llama3.2:3b`, 30s timeout). `ChainedLLMClient` sequential fallback with `last_provider_used` tracking and fault-isolated `aclose()`. `OpenRouterClient` subclasses `LLMClient`. Zero `_stage_advisory` / `cycle.py` changes (`9.1c-ii` wires).
+
 ### 2026-12-08 — Task 9.1b-ii OpenRouter HTTP Client & _stage_advisory Routing
 - Task 9.1b-ii: `OpenRouterClient` with `httpx` (30s per-call timeout, `openrouter_key_missing` logged at DEBUG). `assemble_advisory_from_state` folds confidence into `summary` safely (float/range/VETO guards). `_stage_advisory` routes: `scalping` -> template always; `intraday`/`swing` -> LangGraph+OpenRouter with `per_intent_timeout = llm_budget_seconds / max(1, len(intents))`. `LLM_CYCLE_OVERRUN` on `TimeoutError`; template fallback on any failure; `llm_client.aclose()` in `finally`. Every LLM call logged (`llm_call` event) for 9.1c quota tracking.
 
@@ -231,6 +234,7 @@
 - **Lesson learned:** "Tests pass" ≠ "DB correct". Python unit tests are 100% mocked and never touch the real DB. Integration checks against Supabase MUST be re-verified with actual schema/query checks after any environment change.
 - Risk stage does ~5–6 DB queries per cycle (270 queries/min at peak across 3 modes × 3 symbols). Fine for Supabase free tier. Monitor in Phase 15; Redis state caching deferred to v2 if needed.
 - Duplicate `compute_portfolio_risk_state` between `_stage_risk` and `_stage_advisory` (~4 extra queries/cycle). Refactor in v2: `_stage_risk` returns `(approved, risk_state)` tuple passed to `_stage_advisory` (~20ms saved). NOT a bug — safe but redundant.
+- Ollama install status: not installed on dev machine (`ollama_cli=MISSING`, `http://localhost:11434/api/tags` unreachable). Real Ollama integration NOT tested in 9.1c-i (`MockTransport` only). Verify before Phase 15 dry-run.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -244,9 +248,10 @@
 - On dirty reconciliation during `RECOVERING`, stay in `RECOVERING` (never transition `RECOVERING -> HALTED_*`); log `reconciliation_failed_staying_recovering`.
 - `KILL_LLM_TIMEOUT = 2` consecutive failures (PRD-compliant). Advisory is non-blocking — template fallback always works. Halt is intentional (surfaces LLM outage). If dry-run shows too-aggressive halting, relax to `3` in v2.
 - 9.1b-ii has NO quota enforcement — manual limit during development (`OPENROUTER_API_KEY=REPLACE_ME` outside demos). 9.1c adds Redis quota + `KILL_LLM_TIMEOUT` (`2` consecutive across OpenRouter+Ollama). OpenRouter free tier has shared rate limits (429s expected during extended runs).
+- ⚠️ 9.1c-ii CONCERN: Ollama on CPU may exceed `per_intent_timeout` for `intraday` (e.g., 2+ intents). Design must check remaining budget > `45s` before attempting Ollama, else skip straight to deterministic template.
 
 ## 6. Next Step
-- Task 9.1c — Ollama fallback + Redis quotas + `KILL_LLM_TIMEOUT`. Wait for `'go'`.
+- Task 9.1c-ii — Chain wiring + Redis quotas + `KILL_LLM_TIMEOUT`. Wait for `'go'`.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

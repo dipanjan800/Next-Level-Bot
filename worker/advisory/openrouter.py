@@ -8,6 +8,8 @@ from typing import Any
 import httpx
 
 from shared.logging_config import get_logger
+from shared.schemas.aliases import LLMProvider
+from worker.advisory.provider import LLMClient
 
 __all__ = [
     "API_URL",
@@ -29,8 +31,13 @@ _PLACEHOLDER_KEY = "REPLACE_ME"
 logger = get_logger(__name__)
 
 
-class OpenRouterClient:
+class OpenRouterClient(LLMClient):
     """Async OpenRouter chat-completions client with injectable httpx.AsyncClient."""
+
+    @property
+    def provider_name(self) -> LLMProvider:
+        """Return canonical OpenRouter provider identifier."""
+        return "openrouter"
 
     def __init__(
         self,
