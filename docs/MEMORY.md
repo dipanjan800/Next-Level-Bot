@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 10 — COMPLETE
-- Active Task: Pending Phase 11 Task 11.1 (FastAPI skeleton)
-- Last Completed Task: Task 10.4 (Liquidation proximity monitoring — PHASE 10 COMPLETE)
-- Last Updated (UTC): 2026-12-09T04:45Z
+- Current Phase: Phase 11 (1/3) — Task 11.1a Done
+- Active Task: Pending Phase 11 Task 11.1b (REST endpoints)
+- Last Completed Task: Task 11.1a (FastAPI scaffold + /health + Supabase JWT auth + security middleware)
+- Last Updated (UTC): 2026-12-09T05:22Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,13 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-09 — Task 11.1a FastAPI Scaffold, Supabase JWT Auth & Security Middleware
+- **Separate backend process & pool (`backend/db.py`, `backend/main.py`):** Added standalone FastAPI entrypoint (`debug=False`, generic 500 JSON handler, global `/health`) with its own `asyncpg` pool (`init_backend_pool`/`close_backend_pool`) invoked inside `lifespan` per `docs/ARCHITECTURE.md`.
+- **Fail-closed settings (`backend/config.py`):** `Settings(BaseSettings)` validates `SUPABASE_JWT_SECRET`, `SUPABASE_DB_URL`, and `APP_URL` scheme at startup; `@lru_cache(maxsize=1)` with `reset_settings()` enables clean offline test isolation (`ASGITransport` tests run without lifespan/DB).
+- **Strict Supabase JWT validation (`backend/auth/jwt.py`):** Explicit `algorithms=["HS256"]` (prevents `alg=none` downgrade), `verify_exp=True`, `verify_aud=True` (`audience="authenticated"`), `require=["exp", "sub"]`, `leeway=30`. Dependency `get_current_user` uses `Header(default=None)` to return strict `401` (`WWW-Authenticate: Bearer`) instead of FastAPI's `422`, logging `auth_failure` at `WARNING` without token contents.
+- **Route-aware CSP & dynamic `APP_URL` CORS (`backend/middleware/security.py`):** Enforces `API_CSP` (`default-src 'none'; frame-ancestors 'none'`) on `/api/*` & `/health`, `DOCS_CSP` on `/docs`/`/redoc`/`/openapi.json`, conditional HSTS (`APP_URL` HTTPS or `ENV=production`), and `DynamicCORSMiddleware` resolving exact `APP_URL` per request without failing pytest collection before fixtures set env vars.
+- **Real protected route (`backend/api/auth.py`):** Implemented `GET /api/v1/auth/session` returning `SessionResponse(user_id, email, role, expires_at)`. Added `17` offline backend tests (`621` total tests: `535` Python + `86` TypeScript).
+
 ### 2026-12-09 — Task 10.4 Liquidation Proximity Monitoring & Phase 10 Complete
 - **Dedicated 10s job & endpoints:** Registered `monitor_liquidations` (`10s`, `LIQUIDATION_MONITOR_INTERVAL_SECONDS`) in `worker/main.py`. Skips all REST calls when DB has 0 `FILLED` trades; otherwise queries `GET /v2/positions/margined` (`liquidation_price` + signed `size`) and `GET /v2/tickers/{symbol}` (`mark_price`).
 - **Thresholds (`shared/constants/risk_limits.py`):** `LIQUIDATION_WARN_DISTANCE_PCT = 0.05` (`5%` -> `WARN` log + `memory_events` row, no close) and `LIQUIDATION_DANGER_DISTANCE_PCT = 0.02` (`< 2%` or `<= 0` -> emergency full market close using authoritative `abs(broker_size)` and `compute_emergency_close_id()`).
@@ -287,12 +294,13 @@
 - **`LIVE_PRODUCT_FALLBACKS` Update Procedure (6 steps):** (1) Place `size=1` demo test orders on `BTCUSD`, `ETHUSD`, `PAXGUSD` under `DELTA_ENV=demo`; (2) Record exact exchange rejection message (`min_trade_size` / `leverage` / `lot_size`); (3) Query live/demo `GET /v2/products` to cross-check `id`, `tick_size`, `contract_value`, `initial_margin`, and `ui_config.leverage_slider_values`; (4) Update `LIVE_PRODUCT_FALLBACKS` in `worker/risk/startup_products.py`; (5) Update `worker/tests/test_products_startup.py` assertions and run `pre-commit` + `scripts/verify.sh`; (6) Re-run the demo smoke order to confirm `200 OK` and log verified specs in `docs/MEMORY.md`.
 - **Manual demo verification for `/v2/fills` `start_time` unit & `/v2/positions?product_id=` filter pending (Phase 15 prereq):** Delta Exchange docs confirm `start_time` is in microseconds, and `fill_detector.py` implements microseconds -> milliseconds -> unfiltered fallback, but real demo credentials are not yet configured (`.env` holds `PLACEHOLDER`). Verify both endpoints with real `DELTA_ENV=demo` credentials during Phase 15 preflight.
 - **Phase 15 preflight — `GET /v2/orders?states=open,pending` child SL/TP inspection:** Verify against real `DELTA_ENV=demo` credentials that spawned child SL/TP orders return `stop_order_type` = `"stop_loss_order"` / `"take_profit_order"` (update `verify_sl_tp_present` in `worker/execution/position_verifier.py` if the live response uses a different field name).
-- **Phase 15 preflight (5 items tracked before dry-run):**
+- **Phase 15 preflight (6 items tracked before dry-run):**
   1. Populate real `DELTA_ENV=demo` credentials in `.env` (currently `PLACEHOLDER`).
   2. Bracket atomicity manual test order (confirm `show_bracket_orders: false` is UI-only and `POST /v2/orders` spawns live SL/TP).
   3. `min_trade_size = 1` smoke orders on `BTCUSD`, `ETHUSD`, `PAXGUSD` (apply 6-step `LIVE_PRODUCT_FALLBACKS` path if rejected).
   4. Verify `GET /v2/orders?states=open,pending` + `GET /v2/fills` `start_time` response payloads.
   5. Verify `GET /v2/positions/margined` returns `liquidation_price` and `size` cleanly on live demo positions.
+  6. Populate `SUPABASE_JWT_SECRET` in `.env` (from Supabase Dashboard -> Settings -> API -> JWT Secret) before running `uvicorn backend.main:app` / Phase 15.
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -314,7 +322,7 @@
 - **Emergency close safety order:** `POST /v2/orders` (`market_order`, `reduce_only=True`) executes FIRST -> `DELETE /v2/orders/all` residual cleanup AFTER. Never cancel SL/TP before the close succeeds; if the market close fails, resting SL stays active while `HALTED_AUTO(POSITION_MISMATCH)` engages. Delta's `reduce_only` matching-engine check prevents double-close/flip if SL fires concurrently.
 
 ## 6. Next Step
-- Phase 11 Task 11.1 — FastAPI skeleton (`backend/main.py` health endpoint, auth, CORS, security headers). Wait for 'go'.
+- Phase 11 Task 11.1b — REST endpoints (`/api/v1/*` telemetry, positions, PnL, kill-switch) + `python-multipart` if needed. Wait for 'go'.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.
