@@ -24,8 +24,10 @@ from worker.data.rest_client import DeltaRestClient, set_default_rest_client
 from worker.data.warmup import warmup_buffer
 from worker.db import close_pool
 from worker.execution import (
+    LIQUIDATION_MONITOR_INTERVAL_SECONDS,
     RECONCILE_INTERVAL_SECONDS,
     DeltaOrderClient,
+    monitor_liquidations,
     reconcile_orders_and_positions,
     set_default_delta_client,
 )
@@ -104,6 +106,12 @@ async def main(stop_event: asyncio.Event | None = None) -> None:
             "reconcile_orders",
             RECONCILE_INTERVAL_SECONDS,
             lambda: reconcile_orders_and_positions(),
+        )
+        register_interval_job(
+            scheduler,
+            "monitor_liquidations",
+            LIQUIDATION_MONITOR_INTERVAL_SECONDS,
+            lambda: monitor_liquidations(),
         )
 
         candle_counts: dict[tuple[str, str], int] = {}

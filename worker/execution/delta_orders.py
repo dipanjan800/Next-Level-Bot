@@ -13,8 +13,8 @@ import json
 import os
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from decimal import Decimal
-from typing import Any
+from decimal import Decimal, InvalidOperation
+from typing import Any, Literal
 from urllib.parse import urlencode
 
 import httpx
@@ -37,8 +37,11 @@ __all__ = [
 
 DEFAULT_STOP_TRIGGER_METHOD = "mark_price"
 _ORDERS_PATH = "/v2/orders"
+_CANCEL_ALL_ORDERS_PATH = "/v2/orders/all"
 _POSITIONS_PATH = "/v2/positions"
+_MARGINED_POSITIONS_PATH = "/v2/positions/margined"
 _FILLS_PATH = "/v2/fills"
+_TICKERS_PATH_PREFIX = "/v2/tickers"
 _ENV_PLACEHOLDER = "REPLACE_ME"
 _ERROR_TEXT_MAX_LEN = 500
 
@@ -127,14 +130,15 @@ class DeltaOrderClient:
         if self._owns_client:
             await self._http.aclose()
 
-    async def _post_signed(
+    async def _send_signed_json(
         self,
+        method: Literal["POST", "DELETE"],
         path: str,
         body: dict[str, Any],
         *,
         scope: str,
     ) -> dict[str, Any]:
-        """Execute a single zero-retry signed POST request and validate JSON success."""
+        """Execute a single zero-retry signed JSON request and validate JSON success."""
         if self._rate_limiter is not None and not await self._rate_limiter.acquire(
             weight=1,
             scope=scope,
@@ -146,7 +150,7 @@ class DeltaOrderClient:
         headers = build_delta_auth_headers(
             self._api_key,
             self._api_secret,
-            "POST",
+            method,
             path,
             body=body_str,
             totp_secret=self._totp_secret,
@@ -154,7 +158,8 @@ class DeltaOrderClient:
         url = f"{self._base_url}{path}"
 
         try:
-            response = await self._http.post(
+            response = await self._http.request(
+                method,
                 url,
                 content=body_str,
                 headers=headers,
@@ -195,6 +200,36 @@ class DeltaOrderClient:
                 delta_error=str(err)[:_ERROR_TEXT_MAX_LEN],
             )
         return data
+
+    async def _post_signed(
+        self,
+        path: str,
+        body: dict[str, Any],
+        *,
+        scope: str,
+    ) -> dict[str, Any]:
+        """Execute a single zero-retry signed POST request."""
+        return await self._send_signed_json("POST", path, body, scope=scope)
+
+    async def _delete_signed(
+        self,
+        path: str,
+        body: dict[str, Any],
+        *,
+        scope: str,
+    ) -> dict[str, Any] | None:
+        """Execute a fail-soft signed DELETE request, logging Warning on failure."""
+        try:
+            return await self._send_signed_json("DELETE", path, body, scope=scope)
+        except BracketExecutionError as exc:
+            logger.warning(
+                "delta_delete_failed",
+                path=path,
+                scope=scope,
+                reason=exc.reason,
+                http_status=exc.http_status,
+            )
+            return None
 
     async def set_leverage(
         self,
@@ -420,3 +455,135 @@ class DeltaOrderClient:
         if not isinstance(result, list):
             return []
         return [item for item in result if isinstance(item, dict)]
+
+    async def get_margined_positions(
+        self,
+        product_id: int | None = None,
+    ) -> list[dict[str, Any]] | None:
+        """Fetch margined positions (with liquidation_price); returns None on API error."""
+        params: dict[str, str | int] | None = (
+            {"product_id": product_id} if product_id is not None else None
+        )
+        scope = f"margined_pos_{product_id}" if product_id is not None else "margined_pos_all"
+        data = await self._get_signed(
+            _MARGINED_POSITIONS_PATH,
+            query_params=params,
+            scope=scope,
+        )
+        if data is None:
+            return None
+        result = data.get("result")
+        if isinstance(result, list):
+            return [item for item in result if isinstance(item, dict)]
+        if isinstance(result, dict):
+            return [result]
+        return []
+
+    async def get_mark_price(self, symbol: str) -> Decimal | None:
+        """Fetch latest mark_price via public GET /v2/tickers/{symbol}; None on error."""
+        if self._rate_limiter is not None and not await self._rate_limiter.acquire(
+            weight=1,
+            scope=f"ticker_{symbol}",
+        ):
+            logger.warning("delta_ticker_rate_limited", symbol=symbol)
+            return None
+
+        url = f"{self._base_url}{_TICKERS_PATH_PREFIX}/{symbol}"
+        try:
+            response = await self._http.get(
+                url,
+                headers={"Accept": "application/json"},
+                timeout=DELTA_REST_TIMEOUT_SEC,
+            )
+        except httpx.TimeoutException:
+            logger.warning("delta_ticker_timeout", symbol=symbol)
+            return None
+        except httpx.HTTPError as exc:
+            logger.warning(
+                "delta_ticker_transport_error",
+                symbol=symbol,
+                error_type=type(exc).__name__,
+            )
+            return None
+
+        if response.status_code >= 400:
+            logger.warning(
+                "delta_ticker_http_error", symbol=symbol, http_status=response.status_code
+            )
+            return None
+
+        try:
+            data = response.json()
+        except ValueError:
+            logger.warning("delta_ticker_invalid_json", symbol=symbol)
+            return None
+
+        result = data.get("result") if isinstance(data, dict) else None
+        raw_mark = result.get("mark_price") if isinstance(result, dict) else None
+        if raw_mark is None:
+            return None
+        try:
+            mark = Decimal(str(raw_mark))
+        except (InvalidOperation, ValueError):
+            return None
+        return mark if mark > 0 else None
+
+    async def place_market_close_order(
+        self,
+        product_id: int,
+        close_side: Literal["buy", "sell"],
+        qty: int,
+        client_order_id: str,
+        *,
+        symbol: str = "",
+    ) -> OrderResult:
+        """Place a single zero-retry reduce-only market order to emergency-close a position."""
+        if product_id <= 0:
+            raise BracketExecutionError(reason="invalid_product_id")
+        if qty <= 0:
+            raise BracketExecutionError(reason="invalid_qty")
+
+        body: dict[str, Any] = {
+            "product_id": product_id,
+            "size": qty,
+            "side": close_side,
+            "order_type": "market_order",
+            "reduce_only": True,
+            "client_order_id": client_order_id,
+        }
+        data = await self._post_signed(
+            _ORDERS_PATH,
+            body,
+            scope=symbol or f"emergency_{product_id}",
+        )
+        result = data.get("result")
+        if not isinstance(result, dict) or result.get("id") is None:
+            raise BracketExecutionError(
+                reason="missing_order_id",
+                delta_error=str(data)[:_ERROR_TEXT_MAX_LEN],
+            )
+        raw_state = result.get("state")
+        res_symbol = str(result.get("product_symbol") or symbol or f"PRODUCT_{product_id}")
+        position_side: Literal["LONG", "SHORT"] = "LONG" if close_side == "sell" else "SHORT"
+        return OrderResult(
+            client_order_id=client_order_id,
+            broker_order_id=int(result["id"]),
+            symbol=res_symbol,
+            side=position_side,
+            qty=qty,
+            status="submitted",
+            raw_state=str(raw_state) if raw_state is not None else "unknown",
+            submitted_at=datetime.now(UTC),
+            error_detail=None,
+        )
+
+    async def cancel_all_product_orders(self, product_id: int) -> bool:
+        """Cancel all open/pending orders for product_id via DELETE /v2/orders/all."""
+        if product_id <= 0:
+            return False
+        data = await self._delete_signed(
+            _CANCEL_ALL_ORDERS_PATH,
+            {"product_id": product_id},
+            scope=f"cancel_all_{product_id}",
+        )
+        return data is not None

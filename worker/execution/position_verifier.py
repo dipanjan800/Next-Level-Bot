@@ -107,16 +107,20 @@ async def verify_sl_tp_present(
     return has_sl and has_tp
 
 
-async def _handle_position_mismatch(detail: str) -> None:
+async def _handle_position_mismatch(
+    detail: str,
+    *,
+    reason: ReasonCode = ReasonCode.POSITION_MISMATCH,
+) -> None:
     """Crash-safe handler halting NORMAL -> HALTED_AUTO or logging RECOVERING/HALTED_*."""
     try:
         state = await read_current_state()
         if state.state == KillSwitchState.NORMAL:
             try:
-                await transition_to_halted_auto(ReasonCode.POSITION_MISMATCH)
-                logger.error("position_mismatch_halted", detail=detail)
+                await transition_to_halted_auto(reason)
+                logger.error("position_mismatch_halted", reason=reason.value, detail=detail)
             except InvalidTransitionError:
-                logger.warning("position_mismatch_race", detail=detail)
+                logger.warning("position_mismatch_race", reason=reason.value, detail=detail)
         elif state.state == KillSwitchState.RECOVERING:
             log_reconciliation_failed(detail)
             logger.error("position_mismatch_during_recovering", detail=detail)
