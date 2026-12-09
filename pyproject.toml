@@ -20,7 +20,7 @@ dependencies = [
     "pyotp>=2.9.0",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
-    "PyJWT>=2.9.0",
+    "PyJWT[crypto]>=2.9.0",
     "pydantic-settings>=2.6.0",
 ]
 

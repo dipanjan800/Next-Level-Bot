@@ -31,18 +31,48 @@ class Settings(BaseSettings):
     supabase_anon_key: str
     supabase_service_key: str
     supabase_db_url: str
-    supabase_jwt_secret: str
+    supabase_jwt_secret: str | None = None
+    supabase_jwks_url: str | None = None
     app_url: str
     env: str = "development"
 
     def __init__(self, **data: Any) -> None:
         super().__init__(**data)
-        if not self.supabase_jwt_secret.strip() or self.supabase_jwt_secret == _PLACEHOLDER_VALUE:
-            raise ValueError(f"{ReasonCode.MISSING_ENV.value}: SUPABASE_JWT_SECRET not configured")
+        if not self.supabase_url.strip() or self.supabase_url.strip() == _PLACEHOLDER_VALUE:
+            raise ValueError(f"{ReasonCode.MISSING_ENV.value}: SUPABASE_URL not configured")
+        if not self.supabase_url.strip().startswith(("http://", "https://")):
+            raise ValueError("SUPABASE_URL must start with http:// or https://")
+        if self.supabase_jwks_url is not None:
+            cleaned_jwks = self.supabase_jwks_url.strip()
+            if (
+                cleaned_jwks
+                and cleaned_jwks != _PLACEHOLDER_VALUE
+                and not cleaned_jwks.startswith(("http://", "https://"))
+            ):
+                raise ValueError("SUPABASE_JWKS_URL must start with http:// or https://")
         if not self.supabase_db_url.strip() or self.supabase_db_url == _PLACEHOLDER_VALUE:
             raise ValueError(f"{ReasonCode.MISSING_ENV.value}: SUPABASE_DB_URL not configured")
         if not self.app_url.startswith(("http://", "https://")):
             raise ValueError("APP_URL must start with http:// or https://")
+
+    @property
+    def jwks_url(self) -> str:
+        """Return Supabase JWKS endpoint URL, defaulting to SUPABASE_URL well-known path."""
+        if self.supabase_jwks_url is not None:
+            cleaned = self.supabase_jwks_url.strip()
+            if cleaned and cleaned != _PLACEHOLDER_VALUE:
+                return cleaned
+        return f"{self.supabase_url.strip().rstrip('/')}/auth/v1/.well-known/jwks.json"
+
+    @property
+    def jwt_issuer(self) -> str:
+        """Return expected Supabase Auth JWT issuer URL."""
+        return f"{self.supabase_url.strip().rstrip('/')}/auth/v1"
+
+    @property
+    def jwt_audience(self) -> str:
+        """Return expected Supabase Auth JWT audience."""
+        return "authenticated"
 
 
 @lru_cache(maxsize=1)

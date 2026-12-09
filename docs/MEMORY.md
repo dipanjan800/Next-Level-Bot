@@ -19,8 +19,8 @@
 ## 3. Decision Log (ADR — append newest at top)
 ### 2026-12-09 — Task 11.1a FastAPI Scaffold, Supabase JWT Auth & Security Middleware
 - **Separate backend process & pool (`backend/db.py`, `backend/main.py`):** Added standalone FastAPI entrypoint (`debug=False`, generic 500 JSON handler, global `/health`) with its own `asyncpg` pool (`init_backend_pool`/`close_backend_pool`) invoked inside `lifespan` per `docs/ARCHITECTURE.md`.
-- **Fail-closed settings (`backend/config.py`):** `Settings(BaseSettings)` validates `SUPABASE_JWT_SECRET`, `SUPABASE_DB_URL`, and `APP_URL` scheme at startup; `@lru_cache(maxsize=1)` with `reset_settings()` enables clean offline test isolation (`ASGITransport` tests run without lifespan/DB).
-- **Strict Supabase JWT validation (`backend/auth/jwt.py`):** Explicit `algorithms=["HS256"]` (prevents `alg=none` downgrade), `verify_exp=True`, `verify_aud=True` (`audience="authenticated"`), `require=["exp", "sub"]`, `leeway=30`. Dependency `get_current_user` uses `Header(default=None)` to return strict `401` (`WWW-Authenticate: Bearer`) instead of FastAPI's `422`, logging `auth_failure` at `WARNING` without token contents.
+- **Fail-closed settings (`backend/config.py`):** `Settings(BaseSettings)` validates `SUPABASE_URL`, `SUPABASE_DB_URL`, and `APP_URL` scheme at startup and derives `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` + issuer `{SUPABASE_URL}/auth/v1` without requiring `SUPABASE_JWT_SECRET`; `@lru_cache(maxsize=1)` with `reset_settings()` enables clean offline test isolation (`ASGITransport` tests run without lifespan/DB).
+- **Strict ES256 JWKS validation (`backend/auth/jwt.py`):** Updated from HS256 secret verification to Supabase JWT Signing Keys (`ES256` / ECC P-256) using cached JWKS (`httpx` + `jwt.PyJWKSet`, 300s TTL) with automatic single forced refresh on `kid` rotation, explicit header check rejecting non-`ES256` (`alg=none`, `HS256`), strict `verify_exp=True`, `verify_aud=True` (`"authenticated"`), `verify_iss=True`, `leeway=30`, and `role == "authenticated"` enforcement. Dependency `get_current_user` uses `Header(default=None)` to return strict `401` (`WWW-Authenticate: Bearer`) instead of FastAPI's `422`, logging `auth_failure` at `WARNING` without token contents.
 - **Route-aware CSP & dynamic `APP_URL` CORS (`backend/middleware/security.py`):** Enforces `API_CSP` (`default-src 'none'; frame-ancestors 'none'`) on `/api/*` & `/health`, `DOCS_CSP` on `/docs`/`/redoc`/`/openapi.json`, conditional HSTS (`APP_URL` HTTPS or `ENV=production`), and `DynamicCORSMiddleware` resolving exact `APP_URL` per request without failing pytest collection before fixtures set env vars.
 - **Real protected route (`backend/api/auth.py`):** Implemented `GET /api/v1/auth/session` returning `SessionResponse(user_id, email, role, expires_at)`. Added `17` offline backend tests (`621` total tests: `535` Python + `86` TypeScript).
 
@@ -300,7 +300,7 @@
   3. `min_trade_size = 1` smoke orders on `BTCUSD`, `ETHUSD`, `PAXGUSD` (apply 6-step `LIVE_PRODUCT_FALLBACKS` path if rejected).
   4. Verify `GET /v2/orders?states=open,pending` + `GET /v2/fills` `start_time` response payloads.
   5. Verify `GET /v2/positions/margined` returns `liquidation_price` and `size` cleanly on live demo positions.
-  6. Populate `SUPABASE_JWT_SECRET` in `.env` (from Supabase Dashboard -> Settings -> API -> JWT Secret) before running `uvicorn backend.main:app` / Phase 15.
+  6. Verify live Supabase `GET {SUPABASE_URL}/auth/v1/.well-known/jwks.json` reachability and sign-in ES256 token against `GET /api/v1/auth/session` during Phase 15 preflight (`SUPABASE_JWT_SECRET` no longer required).
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).

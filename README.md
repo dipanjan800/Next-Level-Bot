@@ -22,7 +22,8 @@ Safety-first, transparent algorithmic trading bot and dashboard for Delta Exchan
 - Copy `.env.example` to `.env` locally before running services (never commit `.env`).
 
 ## Running the Backend
-- Set `SUPABASE_JWT_SECRET`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_KEY`, `SUPABASE_DB_URL`, and `APP_URL` in `.env`.
-- Run backend tests (offline, no DB required): `pytest backend/tests/`
+- Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_KEY`, `SUPABASE_DB_URL`, and `APP_URL` in `.env`.
+- Authentication verifies Supabase `ES256` JWTs via JWKS (`{SUPABASE_URL}/auth/v1/.well-known/jwks.json`); `SUPABASE_JWT_SECRET` is no longer required.
+- Run backend tests (offline, mock JWKS, no DB required): `pytest backend/tests/`
 - Run development server: `uvicorn backend.main:app --reload --port 8000`
 - Run production server: `uvicorn backend.main:app --host 0.0.0.0 --port 8000`

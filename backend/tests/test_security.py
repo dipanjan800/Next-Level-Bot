@@ -75,10 +75,7 @@ async def test_debug_disabled_and_500_hides_stack_trace(
     """FastAPI debug mode stays False and unhandled errors return generic 500 JSON."""
     assert app.debug is False
 
-    monkeypatch.setenv(
-        "SUPABASE_JWT_SECRET",
-        "test-secret-32-chars-minimum-for-hs256",  # pragma: allowlist secret
-    )
+    monkeypatch.delenv("SUPABASE_JWT_SECRET", raising=False)
     monkeypatch.setenv("APP_URL", "http://localhost:3000")
     monkeypatch.setenv("SUPABASE_DB_URL", "postgresql://test/fake")
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
