@@ -1,10 +1,10 @@
 # Project Memory — Delta India Algorithmic Trading Bot
 
 ## 1. Current State
-- Current Phase: Phase 10 — IN PROGRESS (2/4)
-- Active Task: Pending Task 10.3 (SL/TP verification)
-- Last Completed Task: Task 10.2 (Fill detection & position reconciliation)
-- Last Updated (UTC): 2026-12-08T15:35Z
+- Current Phase: Phase 10 — IN PROGRESS (3/4)
+- Active Task: Pending Task 10.4 (Liquidation monitoring)
+- Last Completed Task: Task 10.3 (Broker SL/TP verification & DB-vs-position reconciliation)
+- Last Updated (UTC): 2026-12-09T04:10Z
 
 ## 2. Dry-Run Promotion Progress (Phase 15)
 - Weeks completed: 0 / 4
@@ -17,6 +17,12 @@
 - Promotion blocked until all six pass.
 
 ## 3. Decision Log (ADR — append newest at top)
+### 2026-12-09 — Task 10.3 Broker SL/TP Verification & DB Position Reconciliation
+- **Child SL/TP inspection via `GET /v2/orders?product_id={id}&states=open,pending`:** Added `DeltaOrderClient.get_open_orders(product_id)` and `verify_sl_tp_present(...)` inspecting `stop_order_type == "stop_loss_order"` / `"take_profit_order"` (with inline `bracket_*` fallback) and matching close side.
+- **Tri-state return (`bool | None`):** `True` resets `SL_TP_VERIFY_KEY` (`sl_tp_verify:consecutive_api_errors`); `False` (confirmed naked position) halts immediately with `ReasonCode.POSITION_MISMATCH`; `None` (API/network error) increments the consecutive verify-error counter in Redis and halts after `3` consecutive unknowns (`90s` across 30s polls).
+- **60s recent-fill grace & multi-row qty aggregation:** `reconcile_positions()` aggregates `db_filled_qty_by_symbol`, skips SL/TP verify while `age < 60s` (`sl_tp_verify_skipped_recent_fill` DEBUG log), flags ghost positions (`broker_size > 0`, `db_filled == 0`, `db_open == 0`) and size mismatches with `POSITION_MISMATCH`, and closes orphan DB `FILLED` rows cleanly via `close_filled_trade_from_fills()`.
+- **Crash-safe mismatch handler & no auto-recreate:** `_handle_position_mismatch()` catches all DB/transition errors cleanly and calls synchronous `log_reconciliation_failed()` during `RECOVERING` (stays `RECOVERING`). Missing SL/TP halts for manual intervention in v1 rather than auto-recreating legs.
+
 ### 2026-12-08 — Task 10.2 Fill Detection & Position Reconciliation
 - **Option A (30s REST polling via APScheduler):** Added `register_interval_job` in `worker/scheduler.py` and registered global `reconcile_orders` (`30s`) in `worker/main.py` calling `reconcile_orders_and_positions()`. Uses `/v2/orders/{id}` + `/v2/positions?product_id=...` + `/v2/fills` via fail-soft `_get_signed()` helpers on `DeltaOrderClient`.
 - **Delta IOC partial fill semantics:** Delta returns `state="cancelled"` with `0 < unfilled_size < size` on partial IOC fills; `fill_detector.py` treats any order with `filled_qty = size - unfilled_size > 0` as `FILLED` (updating actual `qty`) rather than discarding live open positions as `CANCELLED`.
@@ -275,6 +281,7 @@
 - **PHASE 15 PREREQUISITE — `min_trade_size` Manual Check:** Place 1 small test order (`size=1`) on `BTCUSD`, `ETHUSD`, and `PAXGUSD` on `DELTA_ENV=demo`. If any symbol rejects on minimum lot size, capture exact error (`min_trade_size`) and run the 6-step fallback update below before Phase 15.
 - **`LIVE_PRODUCT_FALLBACKS` Update Procedure (6 steps):** (1) Place `size=1` demo test orders on `BTCUSD`, `ETHUSD`, `PAXGUSD` under `DELTA_ENV=demo`; (2) Record exact exchange rejection message (`min_trade_size` / `leverage` / `lot_size`); (3) Query live/demo `GET /v2/products` to cross-check `id`, `tick_size`, `contract_value`, `initial_margin`, and `ui_config.leverage_slider_values`; (4) Update `LIVE_PRODUCT_FALLBACKS` in `worker/risk/startup_products.py`; (5) Update `worker/tests/test_products_startup.py` assertions and run `pre-commit` + `scripts/verify.sh`; (6) Re-run the demo smoke order to confirm `200 OK` and log verified specs in `docs/MEMORY.md`.
 - **Manual demo verification for `/v2/fills` `start_time` unit & `/v2/positions?product_id=` filter pending (Phase 15 prereq):** Delta Exchange docs confirm `start_time` is in microseconds, and `fill_detector.py` implements microseconds -> milliseconds -> unfiltered fallback, but real demo credentials are not yet configured (`.env` holds `PLACEHOLDER`). Verify both endpoints with real `DELTA_ENV=demo` credentials during Phase 15 preflight.
+- **Phase 15 preflight — `GET /v2/orders?states=open,pending` child SL/TP inspection:** Verify against real `DELTA_ENV=demo` credentials that spawned child SL/TP orders return `stop_order_type` = `"stop_loss_order"` / `"take_profit_order"` (update `verify_sl_tp_present` in `worker/execution/position_verifier.py` if the live response uses a different field name).
 
 ## 5. Open Questions / Blockers
 - Monthly operational cadence / reminder process for updating `config/macro_calendar.json` (TBD).
@@ -292,9 +299,10 @@
 - `fakeredis[lua]` added as dev dependency for quota testing without real Redis. Real Redis integration verified in Phase 15 dry-run.
 - **Advisory PRD deviation:** v1 logs `advisory.decision` in `_stage_execution` but does not block execution. Reason: template fallback always emits `TRADE`, so blocking on `NO_TRADE` would invert safety during LLM outages. Reconsider gating in v2 after Phase 15 measures LLM predictive value.
 - **Polling errors do NOT increment `KILL_API_ERRORS`:** `DeltaOrderClient._get_signed()` / reconciliation polling returns `None` and logs a warning on HTTP/timeout errors without calling `record_order_failure()`. Reconciliation is read-only monitoring; `KILL_API_ERRORS` strictly tracks order placement (`POST /v2/orders` / leverage sync) failures.
+- **`verify_sl_tp_present` returns `bool | None`:** `None` (API error) is distinguished from `False` (API responded with missing SL or TP). Single `False` halts immediately (`POSITION_MISMATCH`), whereas `None` increments `sl_tp_verify:consecutive_api_errors` and halts only after `3` consecutive API errors (`90s`) to prevent false outage halts on transient network blips.
 
 ## 6. Next Step
-- Phase 10 Task 10.3 — Broker SL/TP verification (`worker/execution/sl_tp_verifier.py`). Wait for 'go'.
+- Phase 10 Task 10.4 — Liquidation proximity monitoring (`worker/execution/liquidation_guard.py`). Wait for 'go'.
 
 ## Rules
 - Append to Section 3, never delete older ADR entries.

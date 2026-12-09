@@ -340,13 +340,16 @@ async def test_reconcile_open_to_filled_full() -> None:
             )
         return httpx.Response(200, json={"success": True, "result": [{"size": 2}]})
 
-    mock_fetch_all = AsyncMock(side_effect=[[_open_trade_row()], []])
+    mock_fetch_all = AsyncMock(return_value=[_open_trade_row()])
     mock_exec = AsyncMock()
     async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as http:
         client = DeltaOrderClient("https://cdn-ind.testnet.deltaex.org", "k", "s", http_client=http)
         with (
             patch("worker.execution.fill_detector.fetch_all", mock_fetch_all),
             patch("worker.execution.fill_detector.execute", mock_exec),
+            patch(
+                "worker.execution.position_verifier.reconcile_positions", AsyncMock(return_value=0)
+            ),
             patch.dict(
                 "worker.execution.fill_detector.PRODUCT_REGISTRY",
                 {"ETHUSD": _product()},
@@ -385,13 +388,16 @@ async def test_reconcile_open_to_filled_partial_updates_qty() -> None:
             )
         return httpx.Response(200, json={"success": True, "result": [{"size": 2}]})
 
-    mock_fetch_all = AsyncMock(side_effect=[[_open_trade_row(qty=3)], []])
+    mock_fetch_all = AsyncMock(return_value=[_open_trade_row(qty=3)])
     mock_exec = AsyncMock()
     async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as http:
         client = DeltaOrderClient("https://cdn-ind.testnet.deltaex.org", "k", "s", http_client=http)
         with (
             patch("worker.execution.fill_detector.fetch_all", mock_fetch_all),
             patch("worker.execution.fill_detector.execute", mock_exec),
+            patch(
+                "worker.execution.position_verifier.reconcile_positions", AsyncMock(return_value=0)
+            ),
             patch.dict(
                 "worker.execution.fill_detector.PRODUCT_REGISTRY",
                 {"ETHUSD": _product()},
@@ -418,13 +424,16 @@ async def test_reconcile_open_to_cancelled() -> None:
             },
         )
 
-    mock_fetch_all = AsyncMock(side_effect=[[_open_trade_row(qty=2)], []])
+    mock_fetch_all = AsyncMock(return_value=[_open_trade_row(qty=2)])
     mock_exec = AsyncMock()
     async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as http:
         client = DeltaOrderClient("https://cdn-ind.testnet.deltaex.org", "k", "s", http_client=http)
         with (
             patch("worker.execution.fill_detector.fetch_all", mock_fetch_all),
             patch("worker.execution.fill_detector.execute", mock_exec),
+            patch(
+                "worker.execution.position_verifier.reconcile_positions", AsyncMock(return_value=0)
+            ),
             patch.dict(
                 "worker.execution.fill_detector.PRODUCT_REGISTRY",
                 {"ETHUSD": _product()},
@@ -488,13 +497,16 @@ async def test_reconcile_fast_fill_close_single_poll() -> None:
             },
         )
 
-    mock_fetch_all = AsyncMock(side_effect=[[_open_trade_row(qty=2)], []])
+    mock_fetch_all = AsyncMock(return_value=[_open_trade_row(qty=2)])
     mock_exec = AsyncMock()
     async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as http:
         client = DeltaOrderClient("https://cdn-ind.testnet.deltaex.org", "k", "s", http_client=http)
         with (
             patch("worker.execution.fill_detector.fetch_all", mock_fetch_all),
             patch("worker.execution.fill_detector.execute", mock_exec),
+            patch(
+                "worker.execution.position_verifier.reconcile_positions", AsyncMock(return_value=0)
+            ),
             patch.dict(
                 "worker.execution.fill_detector.PRODUCT_REGISTRY",
                 {"ETHUSD": _product()},
@@ -558,16 +570,18 @@ async def test_reconcile_filled_to_closed_gross_pnl() -> None:
         )
 
     # Initial fees stored when OPEN->FILLED: 0.03 * 85 = 2.5500 INR
-    filled_row = _open_trade_row(qty=2, entry="3000", fees="2.5500")
-    mock_fetch_all = AsyncMock(side_effect=[[], [filled_row]])
+    filled_row = {**_open_trade_row(qty=2, entry="3000", fees="2.5500"), "status": "FILLED"}
     mock_exec = AsyncMock()
     async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as http:
         client = DeltaOrderClient("https://cdn-ind.testnet.deltaex.org", "k", "s", http_client=http)
         with (
-            patch("worker.execution.fill_detector.fetch_all", mock_fetch_all),
+            patch("worker.execution.fill_detector.fetch_all", AsyncMock(return_value=[])),
+            patch(
+                "worker.execution.position_verifier.fetch_all", AsyncMock(return_value=[filled_row])
+            ),
             patch("worker.execution.fill_detector.execute", mock_exec),
             patch.dict(
-                "worker.execution.fill_detector.PRODUCT_REGISTRY",
+                "worker.execution.position_verifier.PRODUCT_REGISTRY",
                 {"ETHUSD": _product()},
                 clear=True,
             ),
@@ -589,7 +603,7 @@ async def test_reconcile_skips_missing_product() -> None:
     """Missing symbol in PRODUCT_REGISTRY logs WARNING and skips trade cleanly."""
     buf = io.StringIO()
     configure_logging(json_format=True, level=logging.WARNING, stream=buf)
-    mock_fetch_all = AsyncMock(side_effect=[[_open_trade_row(symbol="UNKNOWNUSD")], []])
+    mock_fetch_all = AsyncMock(return_value=[_open_trade_row(symbol="UNKNOWNUSD")])
     mock_exec = AsyncMock()
 
     client = DeltaOrderClient("https://cdn-ind.testnet.deltaex.org", "k", "s")
@@ -597,6 +611,9 @@ async def test_reconcile_skips_missing_product() -> None:
         with (
             patch("worker.execution.fill_detector.fetch_all", mock_fetch_all),
             patch("worker.execution.fill_detector.execute", mock_exec),
+            patch(
+                "worker.execution.position_verifier.reconcile_positions", AsyncMock(return_value=0)
+            ),
             patch.dict("worker.execution.fill_detector.PRODUCT_REGISTRY", {}, clear=True),
         ):
             updated = await reconcile_orders_and_positions(client=client)

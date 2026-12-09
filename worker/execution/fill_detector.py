@@ -19,10 +19,12 @@ from shared.constants.risk_limits import USDT_INR_RATE
 from shared.logging_config import get_logger
 from worker.db import execute, fetch_all
 from worker.execution.delta_orders import DeltaOrderClient, get_default_delta_client
+from worker.risk.models import ProductInfo
 from worker.risk.startup_products import PRODUCT_REGISTRY
 
 __all__ = [
     "RECONCILE_INTERVAL_SECONDS",
+    "close_filled_trade_from_fills",
     "compute_realized_pnl",
     "compute_total_fees",
     "poll_closing_fills",
@@ -41,15 +43,6 @@ SELECT id, client_order_id, symbol, mode, side, qty, entry_price, sl_price, tp_p
        broker_order_id, fees, opened_at
 FROM trades
 WHERE status = 'OPEN'
-  AND broker_order_id IS NOT NULL
-ORDER BY opened_at ASC
-"""
-
-_SQL_FETCH_FILLED_TRADES = """
-SELECT id, client_order_id, symbol, mode, side, qty, entry_price, sl_price, tp_price,
-       broker_order_id, fees, opened_at
-FROM trades
-WHERE status = 'FILLED'
   AND broker_order_id IS NOT NULL
 ORDER BY opened_at ASC
 """
@@ -431,22 +424,14 @@ async def _reconcile_open_trade(
     return 1
 
 
-async def _reconcile_filled_trade(
+async def close_filled_trade_from_fills(
     trade: dict[str, Any],
+    product: ProductInfo,
     active_client: DeltaOrderClient,
 ) -> int:
-    """Reconcile a single FILLED trade against /v2/positions and closing /v2/fills."""
+    """Close a FILLED trade whose broker position is flat using closing /v2/fills."""
     trade_id = int(trade["id"])
     symbol = str(trade["symbol"])
-    product = PRODUCT_REGISTRY.get(symbol)
-    if product is None:
-        logger.warning("reconcile_product_missing", symbol=symbol, trade_id=trade_id)
-        return 0
-
-    pos = await poll_position(product.product_id, client=active_client)
-    if pos is None or pos != {}:
-        return 0
-
     qty = int(trade["qty"])
     opened_at = cast(datetime, trade["opened_at"])
     closing_fills = await poll_closing_fills(
@@ -493,7 +478,9 @@ async def _reconcile_filled_trade(
 async def reconcile_orders_and_positions(
     client: DeltaOrderClient | None = None,
 ) -> int:
-    """Reconcile OPEN -> FILLED/CANCELLED/CLOSED and FILLED -> CLOSED trades via Delta REST."""
+    """Reconcile OPEN orders and delegate position/SL-TP verification to position_verifier."""
+    from worker.execution.position_verifier import reconcile_positions
+
     active_client = client if client is not None else get_default_delta_client()
     if active_client is None:
         return 0
@@ -503,8 +490,5 @@ async def reconcile_orders_and_positions(
     for row in open_rows:
         updated += await _reconcile_open_trade(dict(row), active_client)
 
-    filled_rows = await fetch_all(_SQL_FETCH_FILLED_TRADES)
-    for row in filled_rows:
-        updated += await _reconcile_filled_trade(dict(row), active_client)
-
+    updated += await reconcile_positions(active_client)
     return updated

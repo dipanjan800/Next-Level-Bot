@@ -406,3 +406,17 @@ class DeltaOrderClient:
         if not isinstance(result, list):
             return []
         return [item for item in result if isinstance(item, dict)]
+
+    async def get_open_orders(self, product_id: int) -> list[dict[str, Any]] | None:
+        """Fetch open & pending orders for product_id via GET /v2/orders; None on error."""
+        data = await self._get_signed(
+            _ORDERS_PATH,
+            query_params={"product_id": product_id, "states": "open,pending"},
+            scope=f"open_orders_{product_id}",
+        )
+        if data is None:
+            return None
+        result = data.get("result")
+        if not isinstance(result, list):
+            return []
+        return [item for item in result if isinstance(item, dict)]

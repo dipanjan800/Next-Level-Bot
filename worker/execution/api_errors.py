@@ -12,27 +12,46 @@ from worker.risk.kill_switch import transition_to_halted_auto
 __all__ = [
     "API_ERROR_COUNTER_KEY",
     "KILL_API_ERRORS_THRESHOLD",
+    "KILL_SL_TP_VERIFY_THRESHOLD",
+    "SL_TP_VERIFY_KEY",
     "get_consecutive_errors",
     "record_order_failure",
     "record_order_success",
+    "record_sl_tp_verify_api_error",
+    "record_sl_tp_verify_success",
+    "reset_sl_tp_verify_counter",
 ]
 
 API_ERROR_COUNTER_KEY = "execution:api_errors:consecutive"
+SL_TP_VERIFY_KEY = "sl_tp_verify:consecutive_api_errors"
 KILL_API_ERRORS_THRESHOLD = 3
+KILL_SL_TP_VERIFY_THRESHOLD = 3
 
 logger = get_logger(__name__)
 
 
-async def _reset_counter() -> None:
-    """Delete the consecutive order error counter (safe on Redis error)."""
+async def _delete_counter(key: str, *, log_event: str) -> None:
+    """Delete a Redis counter key safely (never raises on Redis errors)."""
     try:
         redis = get_redis()
-        await redis.delete(API_ERROR_COUNTER_KEY)
+        await redis.delete(key)
     except (RedisError, RuntimeError, Exception) as exc:
-        logger.warning(
-            "api_error_counter_reset_failed",
-            error_type=type(exc).__name__,
-        )
+        logger.warning(log_event, key=key, error_type=type(exc).__name__)
+
+
+async def _incr_counter(key: str, *, log_event: str) -> int:
+    """Increment a Redis counter key safely, returning 0 if Redis fails."""
+    try:
+        redis = get_redis()
+        return int(await redis.incr(key))
+    except (RedisError, RuntimeError, Exception) as exc:
+        logger.error(log_event, key=key, error_type=type(exc).__name__)
+        return 0
+
+
+async def _reset_counter() -> None:
+    """Delete the consecutive order error counter (safe on Redis error)."""
+    await _delete_counter(API_ERROR_COUNTER_KEY, log_event="api_error_counter_reset_failed")
 
 
 async def record_order_success() -> None:
@@ -58,11 +77,8 @@ async def get_consecutive_errors() -> int:
 
 async def record_order_failure() -> int:
     """Increment consecutive API error counter and halt with KILL_API_ERRORS at threshold."""
-    try:
-        redis = get_redis()
-        count = int(await redis.incr(API_ERROR_COUNTER_KEY))
-    except (RedisError, RuntimeError, Exception) as exc:
-        logger.error("api_error_counter_incr_failed", error_type=type(exc).__name__)
+    count = await _incr_counter(API_ERROR_COUNTER_KEY, log_event="api_error_counter_incr_failed")
+    if count == 0:
         return 0
 
     if count >= KILL_API_ERRORS_THRESHOLD:
@@ -78,3 +94,18 @@ async def record_order_failure() -> int:
             await _reset_counter()
 
     return count
+
+
+async def reset_sl_tp_verify_counter() -> None:
+    """Delete consecutive SL/TP verification API error counter safely."""
+    await _delete_counter(SL_TP_VERIFY_KEY, log_event="sl_tp_verify_counter_reset_failed")
+
+
+async def record_sl_tp_verify_success() -> None:
+    """Reset SL/TP verification consecutive API error counter on successful check."""
+    await reset_sl_tp_verify_counter()
+
+
+async def record_sl_tp_verify_api_error() -> int:
+    """Increment consecutive SL/TP verification API error counter and return count."""
+    return await _incr_counter(SL_TP_VERIFY_KEY, log_event="sl_tp_verify_counter_incr_failed")
